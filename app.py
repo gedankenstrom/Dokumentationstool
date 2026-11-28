@@ -393,7 +393,10 @@ def manage_templates():
                 flash("Die Access-Point-Vorlage kann nicht gelöscht werden.")
         conn.close()
         return redirect(url_for("manage_templates", type_id=type_id or request.args.get("type_id", "")))
-    types = get_types(conn)
+    types = sorted(
+        get_types(conn),
+        key=lambda doc_type: (doc_type["name"] == "Altgeräte-Rücknahme", doc_type["name"].casefold()),
+    )
     selected_id = request.args.get("type_id", "").strip()
     selected = conn.execute("SELECT * FROM documentation_types WHERE id=?", (selected_id,)).fetchone() if selected_id.isdigit() else None
     if not selected and types:
