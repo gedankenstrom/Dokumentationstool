@@ -424,8 +424,8 @@ LWL_FIELDS_PAGE = r'''<!doctype html>
 @media(max-width:650px){main{margin:17px auto;padding:0 12px}.top{padding:20px 16px}.card{padding:16px 12px;border-radius:13px;margin-bottom:14px}.field-row{grid-template-columns:minmax(0,1fr) 40px 40px;gap:8px}.field-row>.show-toggle{grid-column:1/-1}.field-row>input[type=text]{grid-column:1/-1;width:100%}.field-row>.required-toggle{grid-column:1/2}.field-row>.remember-toggle{grid-column:2/4}.field-row>.save-field{grid-column:1/2;width:100%;min-height:40px}.field-row>.move-button,.field-row>.arrow-placeholder{grid-row:auto}.field-row>.delete-field{grid-column:1/-1;width:100%;min-height:40px}.add-field>input[type=text]{flex-basis:100%}.add-field>button{width:100%}.actions .button{width:100%;text-align:center}}</style></head><body><header class="top"><small>IT Inventar · Dokumentation</small><h1>LWL-Felder verwalten</h1></header><main>
 {% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
 <div class="actions"><a class="button secondary" href="{{ url_for('lwl_index') }}">← Zur LWL-Dokumentation</a></div>
-<section class="card"><h2>Felder der Kabelverbindung</h2><p class="note">Änderungen an Anzeigename und Sichtbarkeit gelten für die Eingabemaske und den CSV-/Excel-Export. Das Adressfeld bleibt erforderlich, damit jede Kabelverbindung einer Adresse zugeordnet ist. Ausgeblendete Felder und ihre vorhandenen Werte bleiben gespeichert. Felder außer dem Adressfeld können gelöscht werden; dabei werden ihre gespeicherten Werte entfernt.</p>
-{% for f in fields %}<form class="field-row" method="post"><input type="hidden" name="action" value="update_field"><input type="hidden" name="field_id" value="{{ f.id }}"><label class="show-toggle"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %} {% if f.field_key=='place' %}disabled{% endif %}> Anzeigen</label><input name="label" type="text" value="{{ f.label }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required><label class="required-toggle"><input type="checkbox" name="required" value="1" {% if f.required %}checked{% endif %} {% if f.field_key=='place' %}disabled{% endif %}> Pflicht</label><label class="remember-toggle"><input type="checkbox" name="remember_values" value="1" {% if f.remember_values %}checked{% endif %} {% if f.field_key=='completed' %}disabled{% endif %}> Dropdown</label><button class="button save-field" type="submit">Speichern</button>{% if loop.first %}<button class="button secondary arrow-placeholder" type="button" disabled aria-hidden="true"></button>{% else %}<button class="button secondary move-button" type="submit" name="move" value="up" aria-label="Feld nach oben">↑</button>{% endif %}{% if loop.last %}<button class="button secondary arrow-placeholder" type="button" disabled aria-hidden="true"></button>{% else %}<button class="button secondary move-button" type="submit" name="move" value="down" aria-label="Feld nach unten">↓</button>{% endif %}{% if f.field_key=='place' %}<span></span>{% else %}<button class="button danger delete-field" type="submit" name="delete_field" value="1" formnovalidate onclick="return confirm('Dieses Feld und seine gespeicherten Werte löschen?')">Feld löschen</button>{% endif %}</form>{% endfor %}
+<section class="card"><h2>Felder der Kabelverbindung</h2><p class="note">Änderungen an Feldname, Pflicht, Dropdown und Sichtbarkeit gelten für Eingabemaske und CSV-/Excel-Export. Ausgeblendete Felder und ihre vorhandenen Werte bleiben gespeichert. Jedes Feld kann gelöscht werden; dabei werden seine gespeicherten Werte entfernt.</p>
+{% for f in fields %}<form class="field-row" method="post"><input type="hidden" name="action" value="update_field"><input type="hidden" name="field_id" value="{{ f.id }}"><label class="show-toggle"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> Anzeigen</label><input name="label" type="text" value="{{ f.label }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required><label class="required-toggle"><input type="checkbox" name="required" value="1" {% if f.required %}checked{% endif %}> Pflicht</label><label class="remember-toggle"><input type="checkbox" name="remember_values" value="1" {% if f.remember_values %}checked{% endif %} {% if f.field_key=='completed' %}disabled{% endif %}> Dropdown</label><button class="button save-field" type="submit">Speichern</button>{% if loop.first %}<button class="button secondary arrow-placeholder" type="button" disabled aria-hidden="true"></button>{% else %}<button class="button secondary move-button" type="submit" name="move" value="up" aria-label="Feld nach oben">↑</button>{% endif %}{% if loop.last %}<button class="button secondary arrow-placeholder" type="button" disabled aria-hidden="true"></button>{% else %}<button class="button secondary move-button" type="submit" name="move" value="down" aria-label="Feld nach unten">↓</button>{% endif %}{% if f.field_key=='place' %}<span></span>{% else %}<button class="button danger delete-field" type="submit" name="delete_field" value="1" formnovalidate onclick="return confirm('Dieses Feld und seine gespeicherten Werte löschen?')">Feld löschen</button>{% endif %}</form>{% endfor %}
 </section>
 <section class="card"><h2>Feld hinzufügen</h2><form class="add-field" method="post"><input type="hidden" name="action" value="add_field"><input type="text" name="label" placeholder="z. B. Muffe / Spleißpunkt" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" required><label><input type="checkbox" name="required" value="1"> Pflichtfeld</label><label><input type="checkbox" name="remember_values" value="1"> Dropdown (mit bisherigen Werten)</label><button class="button" type="submit">Hinzufügen</button></form></section>
 </main></body></html>'''
@@ -458,37 +458,34 @@ def lwl_manage_fields():
             label = request.form.get("label", "").strip()
             field = conn.execute("SELECT * FROM lwl_fields WHERE id=?", (field_id,)).fetchone() if field_id.isdigit() else None
             if field and request.form.get("delete_field"):
-                if field["field_key"] == "place":
-                    flash("Das Adressfeld wird für die Zuordnung benötigt und kann nicht gelöscht werden.")
-                else:
-                    field_key = field["field_key"]
-                    base_keys = {key for key, _ in LWL_COLUMNS}
-                    if field_key in base_keys:
-                        if field_key == "completed":
-                            conn.execute("UPDATE lwl_connections SET completed=0")
-                        else:
-                            conn.execute("UPDATE lwl_connections SET " + field_key + "=''")
+                field_key = field["field_key"]
+                base_keys = {key for key, _ in LWL_COLUMNS}
+                if field_key in base_keys:
+                    if field_key == "completed":
+                        conn.execute("UPDATE lwl_connections SET completed=0")
                     else:
-                        for record in conn.execute("SELECT id,custom_data FROM lwl_connections").fetchall():
-                            try:
-                                custom_values = json.loads(record["custom_data"] or "{}")
-                            except (TypeError, ValueError):
-                                custom_values = {}
-                            if isinstance(custom_values, dict) and field_key in custom_values:
-                                custom_values.pop(field_key, None)
-                                conn.execute(
-                                    "UPDATE lwl_connections SET custom_data=? WHERE id=?",
-                                    (json.dumps(custom_values, ensure_ascii=False),record["id"]),
-                                )
-                    conn.execute("DELETE FROM lwl_fields WHERE id=?", (field_id,))
-                    ordered = [row["id"] for row in conn.execute("SELECT id FROM lwl_fields ORDER BY position,id").fetchall()]
-                    for position, ordered_id in enumerate(ordered):
-                        conn.execute("UPDATE lwl_fields SET position=? WHERE id=?", (position,ordered_id))
-                    conn.commit()
-                    flash("LWL-Feld und seine gespeicherten Werte gelöscht.")
+                        conn.execute("UPDATE lwl_connections SET " + field_key + "=''")
+                else:
+                    for record in conn.execute("SELECT id,custom_data FROM lwl_connections").fetchall():
+                        try:
+                            custom_values = json.loads(record["custom_data"] or "{}")
+                        except (TypeError, ValueError):
+                            custom_values = {}
+                        if isinstance(custom_values, dict) and field_key in custom_values:
+                            custom_values.pop(field_key, None)
+                            conn.execute(
+                                "UPDATE lwl_connections SET custom_data=? WHERE id=?",
+                                (json.dumps(custom_values, ensure_ascii=False),record["id"]),
+                            )
+                conn.execute("DELETE FROM lwl_fields WHERE id=?", (field_id,))
+                ordered = [row["id"] for row in conn.execute("SELECT id FROM lwl_fields ORDER BY position,id").fetchall()]
+                for position, ordered_id in enumerate(ordered):
+                    conn.execute("UPDATE lwl_fields SET position=? WHERE id=?", (position,ordered_id))
+                conn.commit()
+                flash("LWL-Feld und seine gespeicherten Werte gelöscht.")
             elif field and label:
-                enabled = 1 if field["field_key"] == "place" or request.form.get("enabled") == "1" else 0
-                required = 1 if field["field_key"] == "place" or (enabled and request.form.get("required") == "1") else 0
+                enabled = 1 if request.form.get("enabled") == "1" else 0
+                required = 1 if enabled and request.form.get("required") == "1" else 0
                 remember_values = 1 if field["field_key"] != "completed" and enabled and request.form.get("remember_values") == "1" else 0
                 conn.execute(
                     "UPDATE lwl_fields SET label=?,enabled=?,required=?,remember_values=? WHERE id=?",
@@ -631,9 +628,7 @@ def lwl_connection_values(field_configs):
         for field in field_configs
         if field["required"] and field["field_key"] != "completed" and not values.get(field["field_key"], "")
     ]
-    if not values.get("place"):
-        missing.append("Adresse")
-    return values, completed, missing
+remove unconditional address validation    return values, completed, missing
 
 
 @app.post("/lwl/connections/add")
