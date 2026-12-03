@@ -1024,9 +1024,8 @@ def home():
 NETDOC_PAGE = r'''<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b46"><title>Netzdokumentation</title>
 <style>
-:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:24px max(20px,calc((100% - 900px)/2))}.top a{display:block;color:inherit;text-decoration:none}.top small{color:#a9c8df;letter-spacing:.12em;text-transform:uppercase;font-weight:700}.top h1{margin:6px 0 0;font-size:clamp(1.6rem,5vw,2.2rem)}.top p{margin:7px 0 0;color:#d1e2ef}main{max-width:900px;margin:26px auto;padding:0 18px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:22px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 8px;font-size:1.2rem}.muted{margin:0 0 18px;color:#617988}.actions{display:flex;justify-content:flex-end;margin-bottom:14px}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:0;border-radius:10px;background:#087f8c;color:white;text-decoration:none;font:inherit;font-weight:700}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.choice{display:flex;min-height:112px;flex-direction:column;justify-content:center;gap:7px;padding:20px;border-radius:12px;background:#087f8c;color:#fff;text-decoration:none;font-weight:700;border:2px solid #087f8c}.choice strong{font-size:1.15rem}.choice span{font-size:.92rem;font-weight:500;line-height:1.4;color:#e5f6f6}.choice:hover{background:#076f7a;border-color:#076f7a}@media(max-width:600px){.top{padding:20px 16px}main{margin:18px auto;padding:0 12px}.card{padding:16px}.choices{grid-template-columns:1fr;gap:10px}.choice{min-height:76px;padding:16px}.choice strong{font-size:1.05rem}.button{width:100%}}
-</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Dokumentation</small><h1>Netzdokumentation</h1><p>Wähle die gewünschte Dokumentationsart.</p></a></header><main><div class="actions"><a class="button" href="{{ url_for('network_manage') }}">Dokumentationsarten verwalten</a></div><section class="card"><h2>Dokumentationsarten</h2><p class="muted">Wähle aus, welche Netzdaten du dokumentieren möchtest.</p><div class="choices">{% for item in doc_types %}<a class="choice" href="{{ url_for('lwl_index') if item.kind == 'lwl' else url_for('network_type', type_id=item.id) }}"><strong>{{ item.name }}</strong><span>{% if item.kind == 'lwl' %}Glasfaser-Vorgänge und Kabelverbindungen dokumentieren{% else %}{{ item.name }} erfassen und verwalten{% endif %}</span></a>{% endfor %}</div></section></main></body></html>'''
-
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:24px max(20px,calc((100% - 900px)/2))}.top a{display:block;color:inherit;text-decoration:none}.top small{color:#a9c8df;letter-spacing:.12em;text-transform:uppercase;font-weight:700}.top h1{margin:6px 0 0;font-size:clamp(1.6rem,5vw,2.2rem)}.top p{margin:7px 0 0;color:#d1e2ef}main{max-width:900px;margin:26px auto;padding:0 18px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:22px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 14px;font-size:1.2rem}.picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}.picker select{width:100%;min-width:0;height:52px;padding:10px 14px;border:1px solid #cad8e1;border-radius:10px;background:#fff;color:#263b4b;font:inherit;font-size:1rem}.button{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:10px 18px;border:1px solid #d5e0e7;border-radius:10px;background:#fff;color:#28485a;text-decoration:none;font:inherit;font-weight:700;white-space:nowrap}.button:hover{background:#f5f8fa}.flash{padding:10px 12px;border-radius:8px;background:#e7f5f2;color:#12695d;margin-bottom:12px}@media(max-width:600px){.top{padding:20px 16px}main{margin:18px auto;padding:0 12px}.card{padding:16px}.picker{grid-template-columns:minmax(0,1fr);gap:10px}.picker select,.picker .button{width:100%;height:48px;min-height:48px}}
+</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Dokumentation</small><h1>Netzdokumentation</h1><p>Bitte eine Dokumentationsart auswählen.</p></a></header><main>{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}<section class="card"><h2>Dokumentationsart</h2><form class="picker" method="get" action="{{ url_for('network_home') }}"><select name="type_id" aria-label="Dokumentationsart auswählen" autocomplete="off" onchange="if(this.value)this.form.submit()"><option value="" selected>Vorlage wählen …</option>{% for item in doc_types %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select><a class="button" href="{{ url_for('network_manage') }}">Dokumentationsarten verwalten</a></form></section></main></body></html>'''
 
 
 NETWORK_MANAGE_PAGE = r'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Netzdokumentation verwalten</title>
@@ -1188,9 +1187,24 @@ def network_fields(type_id):
 @app.get("/network")
 def network_home():
     conn = db()
-    doc_types = conn.execute("SELECT * FROM network_documentation_types ORDER BY CASE WHEN kind='lwl' THEN 0 ELSE 1 END,name COLLATE NOCASE").fetchall()
+    selected_type_id = request.args.get("type_id", type=int)
+    if selected_type_id:
+        selected_type = conn.execute(
+            "SELECT id,kind FROM network_documentation_types WHERE id=?",
+            (selected_type_id,),
+        ).fetchone()
+        conn.close()
+        if selected_type:
+            if selected_type["kind"] == "lwl":
+                return redirect(url_for("lwl_index"))
+            return redirect(url_for("network_type", type_id=selected_type["id"]))
+        conn = db()
+    doc_types = conn.execute(
+        "SELECT * FROM network_documentation_types "
+        "ORDER BY CASE WHEN kind='lwl' THEN 1 ELSE 0 END,name COLLATE NOCASE"
+    ).fetchall()
     conn.close()
-    return render_template_string(NETDOC_PAGE,doc_types=doc_types)
+    return render_template_string(NETDOC_PAGE, doc_types=doc_types)
 
 @app.get("/devices")
 def index():
