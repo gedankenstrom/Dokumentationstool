@@ -1,6 +1,7 @@
-from flask import Flask, Response, abort, redirect, render_template_string, request, session, url_for
+from flask import Flask, Response, abort, flash, redirect, render_template_string, request, session, url_for
 from werkzeug.utils import secure_filename
 import csv
+from datetime import date
 import fcntl
 import io
 import json
@@ -39,6 +40,19 @@ def load_secret_key():
         return key
 
 app.secret_key = load_secret_key()
+LWL_COLUMNS = [
+    ("place", "Ort Str. Etage"),
+    ("dv_kvz", "DV / KVZ"),
+    ("from_point", "Von Wo DV / KVZ / Geb. Vert."),
+    ("patchfield_from", "Patchfeld / Kassette"),
+    ("fiber_port", "Faser / Port"),
+    ("to_point", "Nach Wo DV / KVZ"),
+    ("patchfield_to", "Patchfeld / Kassette 2"),
+    ("fiber_to", "Faser"),
+    ("completed", "E"),
+    ("comment", "Bemerkung"),
+]
+
 FIELDS = [
     ("ap_model", "AP Modell"),
     ("serial_number", "Seriennummer"),
@@ -106,6 +120,26 @@ def db():
     if "remember_values" not in field_columns:
         conn.execute("ALTER TABLE documentation_fields ADD COLUMN remember_values INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS site_field_defaults (site_id INTEGER NOT NULL, type_id INTEGER NOT NULL, field_key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(site_id,type_id,field_key))")
+    conn.execute("""CREATE TABLE IF NOT EXISTS lwl_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        start_date TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS lwl_connections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id INTEGER NOT NULL,
+        place TEXT NOT NULL DEFAULT '',
+        dv_kvz TEXT NOT NULL DEFAULT '',
+        from_point TEXT NOT NULL DEFAULT '',
+        patchfield_from TEXT NOT NULL DEFAULT '',
+        fiber_port TEXT NOT NULL DEFAULT '',
+        to_point TEXT NOT NULL DEFAULT '',
+        patchfield_to TEXT NOT NULL DEFAULT '',
+        fiber_to TEXT NOT NULL DEFAULT '',
+        completed INTEGER NOT NULL DEFAULT 0,
+        comment TEXT NOT NULL DEFAULT ''
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_lwl_connections_job ON lwl_connections(job_id,id)")
     if not conn.execute("SELECT 1 FROM app_migrations WHERE name='ap_model_uses_managed_dropdown'").fetchone():
         conn.execute("UPDATE documentation_fields SET remember_values=1 WHERE type_id=? AND field_key='ap_model'", (ap_type_id,))
         conn.execute("INSERT INTO app_migrations (name) VALUES ('ap_model_uses_managed_dropdown')")
@@ -283,7 +317,7 @@ PAGE = r'''<!doctype html>
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9;font-synthesis:none}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:white;padding:24px max(20px,calc((100% - 1100px)/2));}.top small{color:#a9c8df;letter-spacing:.12em;text-transform:uppercase;font-weight:700}.top h1{margin:6px 0 0;font-size:clamp(1.4rem,4vw,2rem)}main{max-width:1100px;margin:26px auto;padding:0 18px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}.button{border:0;border-radius:10px;padding:12px 16px;background:#087f8c;color:white;font-weight:700;text-decoration:none;cursor:pointer;font-size:.95rem}.button.secondary{background:white;color:#254357;border:1px solid #d6e1e8}.button.danger{background:#fff0ed;color:#a63f2d}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:20px;box-shadow:0 5px 18px #16324a0a;margin-bottom:18px}.card h2{margin:0 0 18px;font-size:1.1rem}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.field label{display:block;font-size:.83rem;font-weight:700;color:#405a6b;margin:0 0 6px}.field input,.field select{width:100%;height:46px;padding:10px 12px;border:1px solid #cad8e1;border-radius:9px;font:inherit;background:#fff}.field input[hidden]{display:none}.field input:focus,.field select:focus,.search:focus{outline:3px solid #087f8c33;border-color:#087f8c}.form-foot{display:flex;gap:10px;margin-top:18px}.followup-note{padding:11px 13px;border:1px solid #c9e8e5;border-radius:10px;background:#e8f5f4;color:#176c70;font-size:.9rem}.return-device-note{border-color:#e8c39d;background:#fff4e8;color:#75431d;border-left:5px solid #d97729}.return-device-note strong{display:block;margin-bottom:4px;color:#873f12}.followup-option{display:flex;align-items:center;gap:10px;margin-top:16px;padding:12px;border:1px solid #d6e1e8;border-radius:10px;background:#f7fafb;font-weight:650}.followup-option input{flex:none;width:20px;height:20px;margin:0;accent-color:#087f8c}.followup-type-picker{margin-top:16px;padding:14px;border:1px solid #d6e1e8;border-radius:10px;background:#f7fafb}.next-step-title{display:block;margin-bottom:5px;color:#203746}.followup-type-picker label{display:block;margin-bottom:8px;color:#405a6b;font-size:.85rem;font-weight:500}.followup-type-picker select{width:100%;height:44px;padding:9px 11px;border:1px solid #cad8e1;border-radius:9px;background:#fff;font:inherit}.searchrow{display:flex;gap:10px;margin-bottom:14px}.search{flex:1;min-width:0;height:44px;border:1px solid #d3dfe7;border-radius:9px;padding:10px 12px;font:inherit}.count{color:#617988;font-size:.9rem;margin:0 0 12px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}th{text-align:left;color:#5b7180;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;padding:11px 10px;border-bottom:1px solid #e1e9ee}td{padding:13px 10px;border-bottom:1px solid #edf1f4;vertical-align:top}tbody tr:last-child td{border:0}.actions-cell{white-space:nowrap}.link{color:#087f8c;font-weight:700;text-decoration:none}.empty{text-align:center;padding:30px;color:#647987}.flash{padding:12px;border-radius:9px;background:#e7f5f2;color:#12695d;margin-bottom:15px}.mobile-list{display:none}.mobile-item{background:#f7f9fb;border:1px solid #e1e9ee;border-radius:12px;padding:13px}.device-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.device-title{min-width:0}.device-model{font-weight:750;font-size:1rem;line-height:1.25;overflow-wrap:anywhere}.device-room{font-size:.84rem;color:#617988;margin-top:4px;overflow-wrap:anywhere}.device-edit{flex:none;border-radius:8px;background:#e5f4f3;color:#087f8c;padding:8px 10px;text-decoration:none;font-size:.85rem;font-weight:700}.device-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.device-field{min-width:0;background:white;border:1px solid #e7edf1;border-radius:8px;padding:8px 9px}.device-label{display:block;color:#718491;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px}.device-value{display:block;color:#253f50;font-size:.88rem;line-height:1.3;overflow-wrap:anywhere}.device-delete{margin:10px 0 0 auto;display:block;border:0;background:none;color:#a45143;font-size:.82rem;cursor:pointer;padding:5px}.site-delete-search{margin:10px 0 12px;padding:12px;border:1px solid #d6e5eb;border-radius:12px;background:#f5f9fb}.site-delete-search label{display:block;margin:0 0 7px;color:#405a6b;font-size:.82rem;font-weight:750}.site-delete-search input{height:44px;border-color:#bfd1db;background:#fff;box-shadow:0 1px 3px #102b460c}.site-admin-list{display:flex;flex-direction:column;gap:8px}.site-admin-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #e1e9ee;border-radius:11px;background:#f8fafb;font-size:.9rem}.site-admin-row[hidden]{display:none}.site-admin-info{min-width:0;display:flex;flex-direction:column;gap:6px}.site-admin-address{font-weight:750;overflow-wrap:anywhere}.site-admin-meta{display:flex;flex-wrap:wrap;gap:6px}.site-admin-tag{display:inline-flex;align-items:center;border:1px solid #dce7ed;border-radius:999px;background:#fff;color:#526c7b;padding:4px 8px;font-size:.78rem;font-weight:650}.site-admin-count{background:#eaf0f4;color:#28485a}.site-admin-row form{margin:0;flex:none}.site-admin-row .device-delete{display:inline-flex;align-items:center;justify-content:center;min-height:40px;margin:0;padding:9px 12px;border:1px solid #f0d5ce;border-radius:9px;background:#fff0ed;color:#a63f2d;font-size:.85rem;font-weight:700;white-space:nowrap}.site-admin-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:center}.site-admin-controls .search{height:38px}.site-admin-row .device-delete{margin:0}.note{color:#708391;font-size:.85rem;margin-top:13px}.site-tools{margin-top:12px;border-top:1px solid #e7edf1;padding-top:10px}.site-selector-row{display:flex;align-items:center;gap:10px}.site-selector-row form{flex:1;min-width:0;margin:0}.site-selector-row .searchrow{margin-bottom:0}.site-selector-row .search{width:100%;min-width:0}.site-selector-row .site-tools-button{flex:none;white-space:nowrap}.management-button{width:180px;height:44px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center}.site-tools>summary{display:none}.site-tools h3{font-size:.95rem;margin:16px 0 10px}.site-tools-content{padding-top:3px}.site-doc-summary{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.site-doc-tag{display:inline-flex;align-items:center;border:1px solid #c9e8e5;border-radius:999px;background:#e8f5f4;color:#087f8c;padding:6px 10px;font-size:.82rem;font-weight:700;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}.site-doc-tag:hover,.site-doc-tag:focus-visible{background:#d8efec;border-color:#087f8c;outline:2px solid #087f8c44;outline-offset:2px}.site-doc-empty{color:#708391;font-size:.85rem}
 @media(max-width:700px){main{margin:17px auto;padding:0 13px}.top{padding:20px 16px}.card{padding:16px;border-radius:13px}.grid{grid-template-columns:1fr;gap:12px}.desktop{display:none}.mobile-list{display:flex;flex-direction:column;gap:10px}.searchrow .button{padding:11px 12px}.form-foot .button{flex:1}.actions .button{flex:1;text-align:center}.searchrow{gap:7px}.doctype-row{display:flex;flex-direction:column;align-items:stretch}.doctype-row .search{width:100%;flex:none}.doctype-row .button{text-align:center}.site-admin-row{flex-direction:column;align-items:stretch;gap:10px}.site-admin-row form,.site-admin-row .device-delete{width:100%}.site-admin-row .device-delete{white-space:normal;text-align:center}.site-admin-address{font-size:.98rem}.site-selector-row{flex-direction:column;align-items:stretch;gap:8px}.site-selector-row .site-tools-button{width:100%;justify-content:center;text-align:center}.management-button{width:100%}}</style></head><body><header class="top"><small>IT Inventar</small><h1>Dokumentation</h1>{% if current_site %}<div style="margin-top:6px;color:#d1e2ef">{{ current_site.street }} {{ current_site.house_number }}</div>{% if current_site.inventory_number %}<div style="margin-top:3px;color:#a9c8df;font-size:.85rem">IM-/VITKO-Nummer · {{ current_site.inventory_number }}</div>{% endif %}{% else %}<div style="margin-top:6px;color:#d1e2ef">Bitte zuerst einen Standort auswählen</div>{% endif %}</header><main>
 {% with messages = get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
-<div class="actions">{% if current_site and current_type %}<a class="button" href="#entry">＋ {{ current_type.name }} eintragen</a>{% elif current_site %}<a class="button" href="#documentation-type">＋ Vorlage wählen</a>{% else %}<a class="button" href="#new-site" onclick="toggleSiteTools(true)">＋ Standort anlegen</a>{% endif %}{% if current_site %}<button class="button secondary export-choice" type="button" data-url="{{ url_for('export_csv') }}" data-type="csv">↓ CSV · alle Arten</button><button class="button secondary export-choice" type="button" data-url="{{ url_for('export_xlsx') }}" data-type="xlsx">↓ Excel · alle Arten</button>{% endif %}</div>
+<div class="actions"><a class="button secondary" href="{{ url_for('lwl_index') }}">LWL-Verbindungen</a>{% if current_site and current_type %}<a class="button" href="#entry">＋ {{ current_type.name }} eintragen</a>{% elif current_site %}<a class="button" href="#documentation-type">＋ Vorlage wählen</a>{% else %}<a class="button" href="#new-site" onclick="toggleSiteTools(true)">＋ Standort anlegen</a>{% endif %}{% if current_site %}<button class="button secondary export-choice" type="button" data-url="{{ url_for('export_csv') }}" data-type="csv">↓ CSV · alle Arten</button><button class="button secondary export-choice" type="button" data-url="{{ url_for('export_xlsx') }}" data-type="xlsx">↓ Excel · alle Arten</button>{% endif %}</div>
 <section class="card site-card" id="sites"><h2>Standort</h2>{% if sites %}<div class="site-selector-row"><form autocomplete="off" method="post" action="{{ url_for('select_site') }}"><div class="searchrow"><select autocomplete="off" class="search" name="site_id" onchange="this.form.submit()"><option value="">Standort auswählen …</option>{% for s in sites %}<option value="{{ s.id }}" {% if current_site and s.id==current_site.id %}selected{% endif %}>{{ s.street }} {{ s.house_number }}{% if s.inventory_number %} · {{ s.inventory_number }}{% endif %}</option>{% endfor %}</select></div></form><button class="button secondary management-button site-tools-button" id="site-tools-toggle" type="button" aria-controls="site-tools" aria-expanded="false" onclick="toggleSiteTools()">Standorte verwalten</button></div>{% if current_site %}<div class="site-doc-summary" aria-label="Dokumentierte Geräte nach Dokumentationsart">{% if site_documentation_counts %}{% for documentation_count in site_documentation_counts %}<a class="site-doc-tag" href="{{ url_for('select_documentation_type_from_tag', type_id=documentation_count.id) }}" aria-label="{{ documentation_count.name }}, {{ documentation_count.total }} Geräte. Übersicht öffnen">{{ documentation_count.name }} {{ documentation_count.total }}</a>{% endfor %}{% else %}<span class="site-doc-empty">Noch keine Geräte dokumentiert</span>{% endif %}</div>{% endif %}{% else %}<p class="note">Lege zuerst deinen aktuellen Standort an.</p>{% endif %}
 <details class="site-tools" id="site-tools"><summary>Standorte verwalten</summary><div class="site-tools-content">
 {% if current_site %}<h3>Aktuellen Standort bearbeiten</h3><form autocomplete="off" method="post" action="{{ url_for('update_site') }}"><div class="grid"><div class="field"><label for="edit_street">Straße</label><input autocomplete="off" autocorrect="on" autocapitalize="words" spellcheck="true" id="edit_street" name="street" value="{{ current_site.street }}" required></div><div class="field"><label for="edit_house_number">Hausnummer</label><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="edit_house_number" name="house_number" value="{{ current_site.house_number }}" required></div><div class="field"><label for="edit_inventory_number">IM-/VITKO-Nummer (optional)</label><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="edit_inventory_number" name="inventory_number" value="{{ current_site.inventory_number }}" placeholder="z. B. IM 123456"></div></div><div class="form-foot"><button class="button secondary" type="submit">Adresse aktualisieren</button></div></form>{% endif %}
@@ -301,6 +335,269 @@ PAGE = r'''<!doctype html>
 {% if rows %}<div class="tablewrap desktop"><table><thead><tr>{% for key,label in fields %}<th>{{ label }}</th>{% endfor %}<th></th></tr></thead><tbody>{% for row in rows %}<tr>{% for key,label in fields %}<td>{{ row[key] or '–' }}</td>{% endfor %}<td class="actions-cell"><a class="link" href="{{ url_for('edit', record_id=row.id) }}">Bearbeiten</a> · <form autocomplete="off" style="display:inline" method="post" action="{{ url_for('delete', record_id=row.id) }}" onsubmit="return confirm('Diesen Eintrag löschen?')"><button class="link" style="border:0;background:none;padding:0;cursor:pointer" type="submit">Löschen</button></form></td></tr>{% endfor %}</tbody></table></div>
 <div class="mobile-list">{% for row in rows %}<article class="mobile-item"><div class="device-heading"><div class="device-title"><div class="device-model">{{ row[fields[0][0]] if fields and row[fields[0][0]] else current_type.name }}</div></div><a class="device-edit" href="{{ url_for('edit', record_id=row.id) }}">Bearbeiten</a></div><div class="device-grid">{% for key,label in fields %}{% if not loop.first %}<div class="device-field"><span class="device-label">{{ label }}</span><span class="device-value">{{ row[key] or '–' }}</span></div>{% endif %}{% endfor %}</div><form autocomplete="off" method="post" action="{{ url_for('delete', record_id=row.id) }}" onsubmit="return confirm('Diesen Eintrag löschen?')"><button class="device-delete" type="submit">Eintrag löschen</button></form></article>{% endfor %}</div>
 {% else %}<div class="empty">{% if q %}Keine passenden Einträge gefunden.{% else %}Noch keine Einträge für diese Dokumentationsart. Lege den ersten Eintrag oben an.{% endif %}</div>{% endif %}<p class="note">Die Daten werden lokal in einer SQLite-Datei im Docker-Datenvolume gespeichert.</p></section>{% endif %}</main><dialog id="export-dialog" style="border:0;border-radius:16px;padding:22px;max-width:calc(100% - 28px);width:420px;box-shadow:0 18px 60px #102b4633"><h2 style="margin:0 0 8px">Export teilen</h2><p id="export-status" class="note">Export wird vorbereitet …</p><div class="form-foot"><a id="export-download" class="button secondary" href="#" download>Herunterladen</a><button id="export-share" class="button" type="button" disabled>Per E-Mail / Teilen</button></div><div class="form-foot"><button id="export-close" class="button secondary" type="button">Schließen</button></div></dialog><script>const exportDialog=document.getElementById('export-dialog');let exportFile=null,exportObjectUrl=null;document.querySelectorAll('.export-choice').forEach(button=>button.addEventListener('click',async()=>{exportFile=null;if(exportObjectUrl)URL.revokeObjectURL(exportObjectUrl);exportObjectUrl=null;const status=document.getElementById('export-status'),download=document.getElementById('export-download'),share=document.getElementById('export-share');download.removeAttribute('href');share.disabled=true;status.textContent='Export wird vorbereitet …';exportDialog.showModal();try{const response=await fetch(button.dataset.url);if(!response.ok)throw new Error();const blob=await response.blob();const disposition=response.headers.get('Content-Disposition')||'';const match=disposition.match(/filename="?([^";]+)"?/i);const filename=match?match[1]:'netzwerk-dokumentation.'+button.dataset.type;exportFile=new File([blob],filename,{type:blob.type});exportObjectUrl=URL.createObjectURL(blob);download.href=exportObjectUrl;download.download=filename;share.disabled=false;status.textContent='Wähle Herunterladen oder öffne das Teilen-Menü und wähle Mail.'}catch(error){status.textContent='Der Export konnte nicht vorbereitet werden. Bitte Seite neu laden und erneut versuchen.'}}));document.getElementById('export-share').addEventListener('click',async()=>{const status=document.getElementById('export-status');if(!exportFile)return;if(!window.isSecureContext||!navigator.share||!navigator.canShare||!navigator.canShare({files:[exportFile]})){status.textContent='Teilen mit Mail wird von diesem Browser hier nicht unterstützt. Öffne die Seite über HTTPS oder lade die Datei herunter und teile sie anschließend über die Dateien-App.';setTimeout(()=>exportDialog.close(),2500);return}try{await navigator.share({files:[exportFile],title:exportFile.name})}catch(error){if(error.name!=='AbortError')status.textContent='Teilen wurde nicht abgeschlossen. Du kannst die Datei herunterladen.'}finally{exportDialog.close()}});document.getElementById('export-close').addEventListener('click',()=>exportDialog.close());exportDialog.addEventListener('close',()=>{const urlToRevoke=exportObjectUrl;setTimeout(()=>{if(urlToRevoke)URL.revokeObjectURL(urlToRevoke);if(exportObjectUrl===urlToRevoke)exportObjectUrl=null},1200)});document.getElementById('export-download').addEventListener('click',()=>setTimeout(()=>exportDialog.close(),0));function toggleRememberedField(select){const input=document.getElementById(select.dataset.input);if(!input)return;const custom=select.value==='__new__';input.hidden=!custom;input.required=custom&&select.dataset.required==='1';}document.querySelectorAll('.remembered-select').forEach(toggleRememberedField);function toggleFollowupType(){const checkbox=document.querySelector('[name="continue_followup"]');const picker=document.getElementById('followup-type-picker');const select=document.getElementById('followup_type_id');if(!checkbox||!picker||!select)return;picker.hidden=!checkbox.checked;select.disabled=!checkbox.checked;select.required=checkbox.checked;}function toggleApModel(){const select=document.getElementById('ap_model_choice');const input=document.getElementById('ap_model_new');const custom=select.value==='__new__';input.hidden=!custom;input.required=custom;}const knownSiteAddresses={{ known_site_addresses|tojson }};const newStreetInput=document.getElementById("new_street");const newHouseInput=document.getElementById("new_house_number");const houseNumberList=document.getElementById("known-house-numbers");function updateKnownHouseNumbers(){if(!newStreetInput||!houseNumberList)return;houseNumberList.replaceChildren();const values=[...new Set(knownSiteAddresses.filter(site=>site.street===newStreetInput.value).map(site=>site.house_number))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));values.forEach(value=>{const option=document.createElement("option");option.value=value;houseNumberList.appendChild(option)});}if(newStreetInput){newStreetInput.addEventListener("input",updateKnownHouseNumbers);updateKnownHouseNumbers();}function toggleSiteTools(forceOpen){const details=document.getElementById('site-tools');const button=document.getElementById('site-tools-toggle');if(!details)return;details.open=typeof forceOpen==='boolean'?forceOpen:!details.open;if(button)button.setAttribute('aria-expanded',details.open?'true':'false');}const entryForm=document.querySelector('#entry form');if(entryForm){entryForm.addEventListener('keydown',function(event){if(event.key!=='Enter'||!event.target.matches('input:not([type="hidden"]):not([hidden]),select:not([disabled]),textarea'))return;event.preventDefault();const fields=Array.from(entryForm.querySelectorAll('select:not([disabled]),input:not([type="hidden"]):not([hidden]),textarea'));const current=fields.indexOf(event.target);if(current>=0&&fields[current+1])fields[current+1].focus();});}const siteDeleteSearch=document.getElementById('site-delete-search');if(siteDeleteSearch){const siteDeleteRows=Array.from(document.querySelectorAll('.site-admin-row'));const siteDeleteEmpty=document.getElementById('site-delete-no-results');siteDeleteSearch.addEventListener('input',()=>{const query=siteDeleteSearch.value.trim().toLocaleLowerCase();let visible=0;siteDeleteRows.forEach(row=>{const match=(row.dataset.search||'').toLocaleLowerCase().includes(query);row.hidden=!match;if(match)visible++});if(siteDeleteEmpty)siteDeleteEmpty.hidden=!query||visible>0})}</script></body></html>'''
+
+
+LWL_PAGE = r'''<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b46"><meta name="format-detection" content="telephone=no"><title>LWL-Verbindungen · Dokumentation</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 1120px)/2))}.top small{color:#a9c8df;text-transform:uppercase;letter-spacing:.1em;font-weight:700}.top h1{margin:5px 0;font-size:clamp(1.35rem,4vw,2rem)}.top a{color:#d1e2ef}.top p{margin:5px 0 0;color:#d1e2ef}main{max-width:1120px;margin:20px auto;padding:0 16px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:14px;padding:17px;margin-bottom:14px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 12px;font-size:1.08rem}.button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border:0;border-radius:9px;padding:10px 14px;background:#087f8c;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.button.secondary{background:#fff;color:#254357;border:1px solid #d6e1e8}.button.danger{background:#fff0ed;color:#a63f2d;border:1px solid #f0d5ce}.actions,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.muted{color:#617988}.note{font-size:.87rem;color:#617988;margin:8px 0}.searchrow{display:flex;gap:8px;margin-bottom:10px}.searchrow input{flex:1;min-width:0}.input, input[type=date],input[type=text]{min-width:0;width:100%;height:43px;padding:9px 11px;border:1px solid #cad8e1;border-radius:9px;background:#fff;font:inherit}.job-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}.job{display:block;border:1px solid #dfe8ed;border-radius:10px;padding:12px;background:#f8fafb;color:#203746;text-decoration:none}.job.active{border-color:#087f8c;background:#e8f5f4}.job strong,.job small{display:block}.job small{color:#617988;margin-top:3px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.field{min-width:0}.field label{display:block;margin:0 0 5px;font-size:.81rem;font-weight:700;color:#405a6b}.checkbox{display:flex;align-items:center;gap:8px;margin:12px 0}.checkbox input{width:20px;height:20px;accent-color:#087f8c}.flash{padding:11px 12px;border-radius:9px;background:#e7f5f2;color:#12695d;margin-bottom:12px}.tablewrap{overflow:auto}table{width:100%;min-width:1120px;border-collapse:collapse;font-size:.84rem}th{position:sticky;top:0;text-align:left;background:#102b46;color:#fff;padding:9px;border:1px solid #d7e1e8}td{padding:9px;border:1px solid #e1e9ee;vertical-align:top;overflow-wrap:anywhere}.mobile-list{display:none}.mobile-item{border:1px solid #e1e9ee;background:#f8fafb;border-radius:11px;padding:12px;margin:8px 0}.mobile-heading{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.mobile-heading strong{overflow-wrap:anywhere}.badge{display:inline-flex;padding:4px 8px;border-radius:999px;background:#fff0dc;color:#80501d;font-weight:700;font-size:.75rem;white-space:nowrap}.badge.done{background:#e2f4ee;color:#176b58}.mobile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}.mobile-field{min-width:0;background:#fff;border:1px solid #e6edf1;border-radius:8px;padding:8px}.mobile-field small{display:block;color:#718491;font-size:.68rem;font-weight:700;text-transform:uppercase;margin-bottom:3px}.mobile-field span{overflow-wrap:anywhere}.mobile-item form{display:inline-flex}.mobile-actions{display:flex;gap:7px;flex-wrap:wrap}.mobile-actions .button{flex:1}@media(max-width:700px){main{margin:14px auto;padding:0 12px}.card{padding:14px;border-radius:12px}.grid{grid-template-columns:1fr}.actions .button{flex:1}.desktop-list{display:none}.mobile-list{display:block}.searchrow .button{flex:none}.job-list{grid-template-columns:1fr}}
+</style></head><body><header class="top"><small>IT Inventar · Dokumentation</small><h1>LWL-Verbindungen</h1><p>Mehrere Adressen und einzelne Kabelverbindungen in einem Vorgang dokumentieren.</p></header><main>
+{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
+<div class="actions"><a class="button secondary" href="{{ url_for('index') }}">Zur Gerätedokumentation</a><a class="button" href="#new-job">＋ LWL-Vorgang anlegen</a></div>
+<section class="card"><h2>LWL-Vorgänge</h2><form class="searchrow" method="get" action="{{ url_for('lwl_index') }}"><input class="input" type="search" name="q" value="{{ q }}" placeholder="Nach Startdatum oder Adresse suchen" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="button secondary" type="submit">Suchen</button></form>
+{% if jobs %}<div class="job-list">{% for j in jobs %}<a class="job {% if job and job.id==j.id %}active{% endif %}" href="{{ url_for('lwl_index',job_id=j.id,q=q) }}"><strong>LWL-Vorgang #{{ j.id }}</strong><small>Startdatum: {{ j.start_date }} · {{ j.connection_count }} Kabelverbindungen</small>{% if j.address_summary %}<small>{{ j.address_summary }}</small>{% endif %}</a>{% endfor %}</div>{% elif q %}<p class="muted">Keine passenden LWL-Vorgänge gefunden.</p>{% else %}<p class="muted">Noch kein LWL-Vorgang angelegt.</p>{% endif %}</section>
+<section class="card" id="new-job"><h2>Neuen LWL-Vorgang anlegen</h2><form method="post" action="{{ url_for('lwl_job_create') }}" class="row"><div style="flex:1 1 190px;min-width:0"><label for="lwl-start-date">Startdatum</label><input id="lwl-start-date" type="date" name="start_date" value="{{ today }}" required></div><button class="button" type="submit">Vorgang anlegen</button></form><p class="note">Das Datum dient nur zum Wiederfinden. Es wird nicht in die Kabeltabelle oder den Export übernommen.</p></section>
+{% if job %}<section class="card"><h2>LWL-Vorgang #{{ job.id }}</h2><p class="muted">Startdatum: <strong>{{ job.start_date }}</strong> · {{ connections|length }} Kabelverbindungen</p><div class="actions"><a class="button secondary" href="{{ url_for('lwl_export_csv',job_id=job.id) }}">CSV herunterladen</a><a class="button secondary" href="{{ url_for('lwl_export_xlsx',job_id=job.id) }}">Excel herunterladen</a><form method="post" action="{{ url_for('lwl_job_delete',job_id=job.id) }}" onsubmit="return confirm('Diesen LWL-Vorgang mit allen Kabelverbindungen löschen?')"><button class="button danger" type="submit">Vorgang löschen</button></form></div></section>
+<section class="card" id="connections"><h2>{% if editing %}Kabelverbindung bearbeiten{% else %}Kabelverbindung hinzufügen{% endif %}</h2><form method="post" action="{{ url_for('lwl_connection_update') if editing else url_for('lwl_connection_add') }}"><input type="hidden" name="job_id" value="{{ job.id }}">{% if editing %}<input type="hidden" name="connection_id" value="{{ editing.id }}">{% endif %}<div class="grid">{% for key,label in lwl_columns if key!='completed' %}<div class="field"><label for="lwl-{{ key }}">{{ label }}{% if key=='place' %} · Adresse{% endif %}</label><input id="lwl-{{ key }}" name="{{ key }}" value="{{ editing[key] if editing else '' }}" {% if key=='place' %}placeholder="Ort, Straße, Etage" required{% endif %} autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></div>{% endfor %}</div><label class="checkbox"><input type="checkbox" name="completed" value="1" {% if editing and editing.completed %}checked{% endif %}> Erledigt (E)</label><div class="actions"><button class="button" type="submit">{% if editing %}Änderungen speichern{% else %}Kabelverbindung speichern{% endif %}</button>{% if editing %}<a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id) }}">Abbrechen</a>{% endif %}</div></form></section>
+<section class="card"><h2>Kabelverbindungen</h2>{% if connections %}<div class="tablewrap desktop-list"><table><thead><tr>{% for key,label in lwl_columns %}<th>{{ label }}</th>{% endfor %}<th>Aktionen</th></tr></thead><tbody>{% for c in connections %}<tr>{% for key,label in lwl_columns %}<td>{% if key=='completed' %}{% if c.completed %}✓{% endif %}{% else %}{{ c[key] }}{% endif %}</td>{% endfor %}<td><a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id,edit_id=c.id) }}">Bearbeiten</a><form method="post" action="{{ url_for('lwl_connection_toggle',connection_id=c.id) }}"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button secondary" type="submit">{% if c.completed %}Erledigt zurücknehmen{% else %}Als erledigt markieren{% endif %}</button></form><form method="post" action="{{ url_for('lwl_connection_delete',connection_id=c.id) }}" onsubmit="return confirm('Diese Kabelverbindung löschen?')"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button danger" type="submit">Löschen</button></form></td></tr>{% endfor %}</tbody></table></div><div class="mobile-list">{% for c in connections %}<article class="mobile-item"><div class="mobile-heading"><strong>{{ c.place }}</strong><span class="badge {% if c.completed %}done{% endif %}">{% if c.completed %}Erledigt{% else %}Offen{% endif %}</span></div><div class="mobile-fields">{% for key,label in lwl_columns if key!='place' and key!='completed' %}<div class="mobile-field"><small>{{ label }}</small><span>{{ c[key] or '–' }}</span></div>{% endfor %}</div><div class="mobile-actions"><a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id,edit_id=c.id) }}">Bearbeiten</a><form method="post" action="{{ url_for('lwl_connection_toggle',connection_id=c.id) }}"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button secondary" type="submit">{% if c.completed %}Erledigt zurücknehmen{% else %}Als erledigt markieren{% endif %}</button></form><form method="post" action="{{ url_for('lwl_connection_delete',connection_id=c.id) }}" onsubmit="return confirm('Diese Kabelverbindung löschen?')"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button danger" type="submit">Löschen</button></form></div></article>{% endfor %}</div>{% else %}<p class="muted">Für diesen Vorgang wurden noch keine Kabelverbindungen erfasst.</p>{% endif %}</section>{% endif %}
+</main></body></html>'''
+
+
+def lwl_return(job_id=None, q=""):
+    return redirect(url_for("lwl_index", job_id=job_id, q=q or None))
+
+
+@app.get("/lwl")
+def lwl_index():
+    conn = db()
+    query = request.args.get("q", "").strip()
+    selected_id = request.args.get("job_id", "").strip()
+    params = []
+    where = ""
+    if query:
+        where = "WHERE j.start_date LIKE ? OR EXISTS (SELECT 1 FROM lwl_connections c WHERE c.job_id=j.id AND c.place LIKE ?)"
+        params = ["%" + query + "%", "%" + query + "%"]
+    jobs = conn.execute(
+        "SELECT j.*, COUNT(c.id) AS connection_count "
+        "FROM lwl_jobs j LEFT JOIN lwl_connections c ON c.job_id=j.id "
+        + where + " GROUP BY j.id ORDER BY j.start_date DESC,j.id DESC",
+        params,
+    ).fetchall()
+    job = conn.execute("SELECT * FROM lwl_jobs WHERE id=?", (selected_id,)).fetchone() if selected_id.isdigit() else None
+    if selected_id.isdigit() and not job:
+        conn.close()
+        abort(404)
+    connections = []
+    editing = None
+    if job:
+        connections = conn.execute(
+            "SELECT * FROM lwl_connections WHERE job_id=? ORDER BY place COLLATE NOCASE,id",
+            (job["id"],),
+        ).fetchall()
+        edit_id = request.args.get("edit_id", "").strip()
+        editing = conn.execute(
+            "SELECT * FROM lwl_connections WHERE id=? AND job_id=?",
+            (edit_id, job["id"]),
+        ).fetchone() if edit_id.isdigit() else None
+    job_items = []
+    for row in jobs:
+        item = dict(row)
+        addresses = conn.execute(
+            "SELECT DISTINCT place FROM lwl_connections WHERE job_id=? AND trim(place)<>'' ORDER BY place COLLATE NOCASE",
+            (row["id"],),
+        ).fetchall()
+        item["address_summary"] = " · ".join(address["place"] for address in addresses[:3])
+        if len(addresses) > 3:
+            item["address_summary"] += " · …"
+        job_items.append(item)
+    conn.close()
+    return render_template_string(
+        LWL_PAGE,
+        jobs=job_items,
+        job=job,
+        connections=connections,
+        editing=editing,
+        lwl_columns=LWL_COLUMNS,
+        q=query,
+        today=date.today().isoformat(),
+    )
+
+
+@app.post("/lwl/jobs/create")
+def lwl_job_create():
+    start_date = request.form.get("start_date", "").strip()
+    try:
+        date.fromisoformat(start_date)
+    except ValueError:
+        flash("Bitte ein gültiges Startdatum auswählen.")
+        return lwl_return()
+    conn = db()
+    cursor = conn.execute("INSERT INTO lwl_jobs (start_date) VALUES (?)", (start_date,))
+    conn.commit()
+    job_id = cursor.lastrowid
+    conn.close()
+    return lwl_return(job_id)
+
+
+@app.post("/lwl/jobs/<int:job_id>/delete")
+def lwl_job_delete(job_id):
+    conn = db()
+    conn.execute("DELETE FROM lwl_connections WHERE job_id=?", (job_id,))
+    conn.execute("DELETE FROM lwl_jobs WHERE id=?", (job_id,))
+    conn.commit()
+    conn.close()
+    flash("LWL-Vorgang und die zugehörigen Kabelverbindungen wurden gelöscht.")
+    return lwl_return()
+
+
+def lwl_connection_values():
+    return {
+        key: request.form.get(key, "").strip()
+        for key, label in LWL_COLUMNS
+        if key not in ("completed",)
+    }, 1 if request.form.get("completed") == "1" else 0
+
+
+@app.post("/lwl/connections/add")
+def lwl_connection_add():
+    job_id = request.form.get("job_id", "").strip()
+    values, completed = lwl_connection_values()
+    if not job_id.isdigit() or not values["place"]:
+        flash("Bitte einen LWL-Vorgang und die Adresse für die Kabelverbindung angeben.")
+        return lwl_return(int(job_id) if job_id.isdigit() else None)
+    conn = db()
+    if not conn.execute("SELECT 1 FROM lwl_jobs WHERE id=?", (job_id,)).fetchone():
+        conn.close()
+        abort(404)
+    conn.execute(
+        "INSERT INTO lwl_connections (job_id,place,dv_kvz,from_point,patchfield_from,fiber_port,to_point,patchfield_to,fiber_to,completed,comment) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (job_id, values["place"], values["dv_kvz"], values["from_point"],
+         values["patchfield_from"], values["fiber_port"], values["to_point"],
+         values["patchfield_to"], values["fiber_to"], completed, values["comment"]),
+    )
+    conn.commit()
+    conn.close()
+    flash("Kabelverbindung gespeichert.")
+    return lwl_return(int(job_id))
+
+
+@app.post("/lwl/connections/update")
+def lwl_connection_update():
+    job_id = request.form.get("job_id", "").strip()
+    connection_id = request.form.get("connection_id", "").strip()
+    values, completed = lwl_connection_values()
+    if not job_id.isdigit() or not connection_id.isdigit() or not values["place"]:
+        flash("Bitte die Adresse der Kabelverbindung angeben.")
+        return lwl_return(int(job_id) if job_id.isdigit() else None)
+    conn = db()
+    result = conn.execute(
+        "UPDATE lwl_connections SET place=?,dv_kvz=?,from_point=?,patchfield_from=?,fiber_port=?,to_point=?,patchfield_to=?,fiber_to=?,completed=?,comment=? "
+        "WHERE id=? AND job_id=?",
+        (values["place"], values["dv_kvz"], values["from_point"], values["patchfield_from"],
+         values["fiber_port"], values["to_point"], values["patchfield_to"],
+         values["fiber_to"], completed, values["comment"], connection_id, job_id),
+    )
+    conn.commit()
+    conn.close()
+    if result.rowcount != 1:
+        abort(404)
+    flash("Kabelverbindung aktualisiert.")
+    return lwl_return(int(job_id))
+
+
+@app.post("/lwl/connections/<int:connection_id>/toggle")
+def lwl_connection_toggle(connection_id):
+    job_id = request.form.get("job_id", "").strip()
+    if not job_id.isdigit():
+        abort(404)
+    conn = db()
+    row = conn.execute(
+        "SELECT completed FROM lwl_connections WHERE id=? AND job_id=?",
+        (connection_id, job_id),
+    ).fetchone()
+    if not row:
+        conn.close()
+        abort(404)
+    conn.execute(
+        "UPDATE lwl_connections SET completed=? WHERE id=? AND job_id=?",
+        (0 if row["completed"] else 1, connection_id, job_id),
+    )
+    conn.commit()
+    conn.close()
+    return lwl_return(int(job_id))
+
+
+@app.post("/lwl/connections/<int:connection_id>/delete")
+def lwl_connection_delete(connection_id):
+    job_id = request.form.get("job_id", "").strip()
+    if not job_id.isdigit():
+        abort(404)
+    conn = db()
+    conn.execute("DELETE FROM lwl_connections WHERE id=? AND job_id=?", (connection_id, job_id))
+    conn.commit()
+    conn.close()
+    flash("Kabelverbindung gelöscht.")
+    return lwl_return(int(job_id))
+
+
+def lwl_export_rows(job_id):
+    conn = db()
+    job = conn.execute("SELECT * FROM lwl_jobs WHERE id=?", (job_id,)).fetchone()
+    if not job:
+        conn.close()
+        abort(404)
+    rows = conn.execute(
+        "SELECT * FROM lwl_connections WHERE job_id=? ORDER BY place COLLATE NOCASE,id",
+        (job_id,),
+    ).fetchall()
+    conn.close()
+    return rows
+
+
+@app.get("/lwl/jobs/<int:job_id>/export.csv")
+def lwl_export_csv(job_id):
+    rows = lwl_export_rows(job_id)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow([csv_excel_text(label) for _, label in LWL_COLUMNS])
+    for row in rows:
+        values = []
+        for key, label in LWL_COLUMNS:
+            value = "✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])
+            values.append(csv_excel_text(value))
+        writer.writerow(values)
+    filename = f"LWL_Verbindungen_{job_id}.csv"
+    return Response(
+        "\ufeff" + output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/lwl/jobs/<int:job_id>/export.xlsx")
+def lwl_export_xlsx(job_id):
+    rows = lwl_export_rows(job_id)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "LWL-Verbindungen"
+    sheet.sheet_view.showGridLines = False
+    sheet.freeze_panes = "A2"
+    for column_index, (_, label) in enumerate(LWL_COLUMNS, 1):
+        cell = sheet.cell(row=1, column=column_index, value=label)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="102B46")
+    for row_index, row in enumerate(rows, 2):
+        for column_index, (key, label) in enumerate(LWL_COLUMNS, 1):
+            value = "✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])
+            cell = sheet.cell(row=row_index, column=column_index, value=value)
+            cell.data_type = "s"
+            cell.number_format = "@"
+    sheet.auto_filter.ref = f"A1:J{max(1, len(rows) + 1)}"
+    for column_index, (key, label) in enumerate(LWL_COLUMNS, 1):
+        values = [label] + [("✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])) for row in rows]
+        width = max((len(str(value or "")) for value in values), default=12)
+        sheet.column_dimensions[chr(64 + column_index)].width = min(max(width + 2, 12), 42)
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    filename = f"LWL_Verbindungen_{job_id}.xlsx"
+    return Response(
+        output.getvalue(),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
 
 @app.route("/templates", methods=["GET", "POST"])
 def manage_templates():
