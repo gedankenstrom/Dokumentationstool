@@ -628,7 +628,7 @@ def lwl_connection_values(field_configs):
         for field in field_configs
         if field["required"] and field["field_key"] != "completed" and not values.get(field["field_key"], "")
     ]
-remove unconditional address validation    return values, completed, missing
+    return values, completed, missing
 
 
 @app.post("/lwl/connections/add")
