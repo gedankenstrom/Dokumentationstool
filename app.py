@@ -1039,7 +1039,7 @@ NETWORK_MANAGE_PAGE = r'''<!doctype html><html lang="de"><head><meta charset="ut
 NETWORK_TYPE_PAGE = r'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ doc_type.name }} · Netzdokumentation</title>
 <style>
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 980px)/2))}.top a{color:inherit;text-decoration:none}.top small{color:#a9c8df;font-weight:700;letter-spacing:.1em}.top h1{margin:5px 0;font-size:clamp(1.5rem,5vw,2.1rem)}main{max-width:980px;margin:22px auto;padding:0 16px}.card{background:white;border:1px solid #dfe7ed;border-radius:16px;padding:22px;margin-bottom:14px}.card h2{margin:0 0 14px}.muted{color:#617988}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:0;border-radius:10px;background:#087f8c;color:white;text-decoration:none;font:inherit;font-weight:700;cursor:pointer}.secondary{background:#eaf0f4;color:#28485a}.danger{background:#fff0ed;color:#a63f2d}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.input{width:100%;min-width:0;min-height:46px;padding:10px 12px;border:1px solid #cad8e1;border-radius:9px;font:inherit;font-size:16px}.entry label{display:block;font-weight:700;color:#405d70;margin-bottom:6px}.entry input[type=checkbox]{width:22px;height:22px}.checkbox-entry{display:flex;align-items:center;gap:10px;min-height:46px}.record{padding:14px 0;border-top:1px solid #e7edf1}.record-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}.record-item{overflow-wrap:anywhere}.flash{padding:10px 12px;background:#e7f5f2;color:#12695d;border-radius:8px;margin-bottom:12px}@media(max-width:600px){.top{padding:18px 14px}main{padding:0 12px}.card{padding:16px}.form-grid,.record-grid{grid-template-columns:1fr}.actions .button,.submit{width:100%}}
-</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Netzdokumentation</small><h1>{{ doc_type.name }}</h1></a></header><main><div class="actions"><a class="button secondary" href="{{ url_for('network_home') }}">← Zur Netzdokumentation</a><a class="button secondary" href="{{ url_for('network_fields',type_id=doc_type.id) }}">Felder verwalten</a></div>{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
+</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Netzdokumentation</small><h1>{{ doc_type.name }}</h1></a></header><main><div class="actions"><a class="button secondary" href="{{ url_for('network_home') }}">← Zur Netzdokumentation</a><a class="button secondary" href="{{ url_for('network_fields',type_id=doc_type.id) }}">Felder verwalten</a><a class="button secondary" href="{{ url_for('network_export_csv',type_id=doc_type.id) }}">CSV exportieren</a><a class="button secondary" href="{{ url_for('network_export_xlsx',type_id=doc_type.id) }}">Excel exportieren</a></div>{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
 <section class="card"><h2>{{ doc_type.name }} dokumentieren</h2>{% if fields %}<form method="post"><div class="form-grid">{% for field in fields %}<div class="entry">{% if field.input_type == 'checkbox' %}<label for="field-{{ field.field_key }}">{{ field.label }}{% if field.required %} *{% endif %}</label><div class="checkbox-entry"><input id="field-{{ field.field_key }}" type="checkbox" name="{{ field.field_key }}" value="1"></div>{% else %}<label for="field-{{ field.field_key }}">{{ field.label }}{% if field.required %} *{% endif %}</label><input id="field-{{ field.field_key }}" class="input" name="{{ field.field_key }}" type="text" {% if field.required %}required{% endif %} autocomplete="off">{% endif %}</div>{% endfor %}</div><p><button class="button submit" type="submit">Eintrag speichern</button></p></form>{% else %}<p class="muted">Diese Dokumentationsart hat noch keine Felder. Lege sie unter „Felder verwalten“ an.</p>{% endif %}</section>
 <section class="card"><h2>Dokumentierte Einträge</h2>{% for record in records %}<article class="record"><div class="record-grid">{% for field in fields_all %}{% set value = record.data.get(field.field_key) %}{% if field.enabled and (value is not none and value != '' and value != false) %}<div class="record-item"><strong>{{ field.label }}:</strong> {% if field.input_type == 'checkbox' %}✓{% else %}{{ value }}{% endif %}</div>{% endif %}{% endfor %}</div><form method="post" onsubmit="return confirm('Diesen Eintrag löschen?')"><input type="hidden" name="action" value="delete_record"><input type="hidden" name="record_id" value="{{ record.id }}"><button class="button danger" type="submit">Eintrag löschen</button></form></article>{% else %}<p class="muted">Noch keine Einträge vorhanden.</p>{% endfor %}</section></main></body></html>'''
 
@@ -1083,6 +1083,102 @@ def network_manage():
     types = conn.execute("SELECT * FROM network_documentation_types ORDER BY CASE WHEN kind='lwl' THEN 0 ELSE 1 END,name COLLATE NOCASE").fetchall()
     conn.close()
     return render_template_string(NETWORK_MANAGE_PAGE, doc_types=types)
+
+
+def get_network_export_data(type_id):
+    conn = db()
+    doc_type = conn.execute(
+        "SELECT * FROM network_documentation_types WHERE id=? AND kind='custom'",
+        (type_id,),
+    ).fetchone()
+    if not doc_type:
+        conn.close()
+        abort(404)
+    fields = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT * FROM network_documentation_fields WHERE type_id=? AND enabled=1 ORDER BY position,id",
+            (type_id,),
+        ).fetchall()
+    ]
+    raw_records = conn.execute(
+        "SELECT * FROM network_documentation_records WHERE type_id=? ORDER BY id",
+        (type_id,),
+    ).fetchall()
+    records = []
+    for row in raw_records:
+        try:
+            data = json.loads(row["data"] or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        records.append(data if isinstance(data, dict) else {})
+    conn.close()
+    return doc_type, fields, records
+
+
+@app.get("/network/types/<int:type_id>/export.csv")
+def network_export_csv(type_id):
+    doc_type, fields, records = get_network_export_data(type_id)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow([csv_excel_text(field["label"]) for field in fields])
+    for record in records:
+        values = []
+        for field in fields:
+            value = record.get(field["field_key"], "")
+            if field["input_type"] == "checkbox":
+                value = "✓" if value in ("1", True, 1, "✓") else ""
+            values.append(csv_excel_text(value))
+        writer.writerow(values)
+    safe_name = secure_filename(doc_type["name"]) or "Netzdokumentation"
+    return Response(
+        "﻿" + output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.csv"'},
+    )
+
+
+@app.get("/network/types/<int:type_id>/export.xlsx")
+def network_export_xlsx(type_id):
+    doc_type, fields, records = get_network_export_data(type_id)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Dokumentation"
+    sheet.sheet_view.showGridLines = False
+    sheet.freeze_panes = "A2"
+    for column_index, field in enumerate(fields, 1):
+        cell = sheet.cell(row=1, column=column_index, value=field["label"])
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="102B46")
+    for row_index, record in enumerate(records, 2):
+        for column_index, field in enumerate(fields, 1):
+            value = record.get(field["field_key"], "")
+            if field["input_type"] == "checkbox":
+                value = "✓" if value in ("1", True, 1, "✓") else ""
+            cell = sheet.cell(row=row_index, column=column_index, value="" if value is None else str(value))
+            cell.data_type = "s"
+            cell.number_format = "@"
+    for column_index, field in enumerate(fields, 1):
+        values = [field["label"]] + [
+            ("✓" if record.get(field["field_key"]) in ("1", True, 1, "✓") else "")
+            if field["input_type"] == "checkbox"
+            else record.get(field["field_key"], "")
+            for record in records
+        ]
+        width = max((len(str(value or "")) for value in values), default=12)
+        sheet.column_dimensions[get_column_letter(column_index)].width = min(max(width + 2, 12), 42)
+    if fields:
+        last_column = get_column_letter(len(fields))
+        sheet.auto_filter.ref = f"A1:{last_column}{max(1, len(records) + 1)}"
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    safe_name = secure_filename(doc_type["name"]) or "Netzdokumentation"
+    return Response(
+        output.getvalue(),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.xlsx"'},
+    )
 
 
 @app.get("/network/types/<int:type_id>")
