@@ -36,7 +36,7 @@ Falls Portainer das Image nicht laden kann, im GitHub-Repository unter **Package
 
 Ein Vorgang kann mehrere Adressen enthalten. Jede gespeicherte Zeile steht für eine einzelne Steckverbindung beziehungsweise ein Kabel. Die Tabelle und die Exporte verwenden die bestehenden Spalten **Ort Str. Etage**, **DV / KVZ**, **Von Wo DV / KVZ / Geb. Vert.**, **Patchfeld / Kassette**, **Faser / Port**, **Nach Wo DV / KVZ**, **Patchfeld / Kassette 2**, **Faser**, **E** und **Bemerkung**. In der Spalte **E** kennzeichnet ein Häkchen die erledigte Kabelverbindung.
 
-Kabelverbindungen können bearbeitet, gelöscht und als erledigt markiert werden. Unter **LWL-Felder verwalten** lassen sich die Felder umbenennen, neu anordnen, ein- oder ausblenden und ergänzen. Felder außer dem Adressfeld können gelöscht werden; dabei werden ihre gespeicherten Werte entfernt. Das Adressfeld bleibt erforderlich. Die Standardspalten bleiben unverändert, bis du sie in der Felderverwaltung anpasst. CSV- und Excel-Exporte enthalten die aktuell sichtbaren Felder, aber weiterhin kein Startdatum.
+Kabelverbindungen können bearbeitet, gelöscht und als erledigt markiert werden. Unter **LWL-Felder verwalten** lassen sich alle Felder umbenennen, neu anordnen, ein- oder ausblenden und löschen. Beim Löschen werden die gespeicherten Werte des Feldes entfernt. Für Textfelder kann ein Dropdown mit bisherigen Werten aktiviert werden; jedes Feld kann stattdessen auch als Checkbox eingerichtet werden. Eine angekreuzte Checkbox erscheint als ✓, eine leere bleibt leer. Die Standardspalten bleiben unverändert, bis du sie in der Felderverwaltung anpasst. CSV- und Excel-Exporte enthalten die aktuell sichtbaren Felder, aber weiterhin kein Startdatum.
 
 ## Dokumentationsvorlagen und Felder
 
@@ -44,12 +44,12 @@ Du kannst eigene Dokumentationsarten anlegen, zum Beispiel für Access Points, N
 
 Unter **Vorlagen verwalten** kannst du für jede eigene Vorlage:
 
-- Textfelder hinzufügen, umbenennen, ein- oder ausblenden und einzelne Felder löschen; beim Löschen werden auch die gespeicherten Werte dieses Feldes entfernt
-- Felder als Pflichtfelder markieren
+- Text- und Checkboxfelder hinzufügen, umbenennen, ein- oder ausblenden und einzeln löschen; beim Löschen werden auch die gespeicherten Werte dieses Feldes entfernt
+- Felder als Pflichtfelder markieren; eine Pflicht-Checkbox muss angekreuzt sein
 - die Reihenfolge mit **↑** und **↓** ändern
-- optional **Dropdown mit bisherigen Werten** aktivieren
+- bei Textfeldern optional **Dropdown mit bisherigen Werten** aktivieren
 
-Wenn die Dropdown-Option aktiv ist, stehen bereits verwendete Werte derselben Dokumentationsart standortübergreifend zur Auswahl. Der zuletzt gespeicherte Wert wird je Standort und Dokumentationsart beim nächsten Eintrag vorausgewählt. Neue Werte lassen sich weiterhin eingeben.
+Checkboxfelder speichern ein Häkchen oder einen leeren Wert und zeigen dieses Häkchen auch in der Übersicht und im Export. Checkbox und Dropdown schließen sich gegenseitig aus. Wenn die Dropdown-Option aktiv ist, stehen bereits verwendete Werte derselben Dokumentationsart standortübergreifend zur Auswahl. Der zuletzt gespeicherte Wert wird je Standort und Dokumentationsart beim nächsten Eintrag vorausgewählt. Neue Werte lassen sich weiterhin eingeben.
 
 Die Felder der Access-Point-Vorlage lassen sich ebenfalls verwalten. Für das AP-Modell ist das Dropdown mit bisherigen Werten optional. Das zuletzt gespeicherte Modell wird je Standort vorausgewählt.
 
