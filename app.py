@@ -239,6 +239,33 @@ def db():
         conn.execute(
             "INSERT INTO app_migrations (name) VALUES ('old_device_model_global_dropdown')"
         )
+    conn.execute("""CREATE TABLE IF NOT EXISTS network_documentation_types (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL DEFAULT 'custom',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS network_documentation_fields (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type_id INTEGER NOT NULL REFERENCES network_documentation_types(id) ON DELETE CASCADE,
+        field_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        required INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        position INTEGER NOT NULL DEFAULT 0,
+        input_type TEXT NOT NULL DEFAULT 'text',
+        UNIQUE(type_id, field_key)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS network_documentation_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type_id INTEGER NOT NULL REFERENCES network_documentation_types(id) ON DELETE CASCADE,
+        data TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    conn.execute(
+        "INSERT OR IGNORE INTO network_documentation_types (name,kind) VALUES (?,?)",
+        ("LWL-Dokumentation", "lwl"),
+    )
     conn.execute("UPDATE access_points SET doc_type_id=? WHERE doc_type_id IS NULL", (ap_type_id,))
     conn.commit()
     return conn
@@ -995,15 +1022,175 @@ def home():
 
 
 NETDOC_PAGE = r'''<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b46"><meta name="format-detection" content="telephone=no"><title>Netzdokumentation</title>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b46"><title>Netzdokumentation</title>
 <style>
-:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:24px max(20px,calc((100% - 900px)/2))}.top a{display:block;color:inherit;text-decoration:none}.top small{color:#a9c8df;letter-spacing:.12em;text-transform:uppercase;font-weight:700}.top h1{margin:6px 0 0;font-size:clamp(1.6rem,5vw,2.2rem)}.top p{margin:7px 0 0;color:#d1e2ef}main{max-width:900px;margin:26px auto;padding:0 18px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:22px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 8px;font-size:1.2rem}.muted{margin:0 0 18px;color:#617988}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.choice{display:flex;min-height:112px;flex-direction:column;justify-content:center;gap:7px;padding:20px;border-radius:12px;background:#087f8c;color:#fff;text-decoration:none;font-weight:700;border:2px solid #087f8c;transition:background .15s,border-color .15s}.choice strong{font-size:1.15rem}.choice span{font-size:.92rem;font-weight:500;line-height:1.4;color:#e5f6f6}.choice:hover{background:#076f7a;border-color:#076f7a}.choice:focus-visible{outline:3px solid #73c5cc;outline-offset:3px}@media(max-width:600px){.top{padding:20px 16px}main{margin:18px auto;padding:0 12px}.card{padding:16px}.choices{grid-template-columns:1fr;gap:10px}.choice{min-height:76px;padding:16px}.choice strong{font-size:1.05rem}}
-</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Dokumentation</small><h1>Netzdokumentation</h1><p>Wähle die gewünschte Dokumentationsart.</p></a></header><main><section class="card"><h2>Dokumentationsarten</h2><p class="muted">Wähle aus, welche Netzdaten du dokumentieren möchtest.</p><div class="choices"><a class="choice" href="{{ url_for('lwl_index') }}"><strong>LWL-Dokumentation</strong><span>Glasfaser-Vorgänge und Kabelverbindungen dokumentieren</span></a></div></section></main></body></html>'''
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:24px max(20px,calc((100% - 900px)/2))}.top a{display:block;color:inherit;text-decoration:none}.top small{color:#a9c8df;letter-spacing:.12em;text-transform:uppercase;font-weight:700}.top h1{margin:6px 0 0;font-size:clamp(1.6rem,5vw,2.2rem)}.top p{margin:7px 0 0;color:#d1e2ef}main{max-width:900px;margin:26px auto;padding:0 18px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:22px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 8px;font-size:1.2rem}.muted{margin:0 0 18px;color:#617988}.actions{display:flex;justify-content:flex-end;margin-bottom:14px}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:0;border-radius:10px;background:#087f8c;color:white;text-decoration:none;font:inherit;font-weight:700}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.choice{display:flex;min-height:112px;flex-direction:column;justify-content:center;gap:7px;padding:20px;border-radius:12px;background:#087f8c;color:#fff;text-decoration:none;font-weight:700;border:2px solid #087f8c}.choice strong{font-size:1.15rem}.choice span{font-size:.92rem;font-weight:500;line-height:1.4;color:#e5f6f6}.choice:hover{background:#076f7a;border-color:#076f7a}@media(max-width:600px){.top{padding:20px 16px}main{margin:18px auto;padding:0 12px}.card{padding:16px}.choices{grid-template-columns:1fr;gap:10px}.choice{min-height:76px;padding:16px}.choice strong{font-size:1.05rem}.button{width:100%}}
+</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Dokumentation</small><h1>Netzdokumentation</h1><p>Wähle die gewünschte Dokumentationsart.</p></a></header><main><div class="actions"><a class="button" href="{{ url_for('network_manage') }}">Dokumentationsarten verwalten</a></div><section class="card"><h2>Dokumentationsarten</h2><p class="muted">Wähle aus, welche Netzdaten du dokumentieren möchtest.</p><div class="choices">{% for item in doc_types %}<a class="choice" href="{{ url_for('lwl_index') if item.kind == 'lwl' else url_for('network_type', type_id=item.id) }}"><strong>{{ item.name }}</strong><span>{% if item.kind == 'lwl' %}Glasfaser-Vorgänge und Kabelverbindungen dokumentieren{% else %}{{ item.name }} erfassen und verwalten{% endif %}</span></a>{% endfor %}</div></section></main></body></html>'''
+
+
+
+NETWORK_MANAGE_PAGE = r'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Netzdokumentation verwalten</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 900px)/2))}.top a{color:inherit;text-decoration:none}.top small{color:#a9c8df;font-weight:700;letter-spacing:.1em}.top h1{margin:5px 0;font-size:clamp(1.5rem,5vw,2.1rem)}main{max-width:900px;margin:22px auto;padding:0 16px}.card{background:white;border:1px solid #dfe7ed;border-radius:16px;padding:22px;margin-bottom:14px}.card h2{margin:0 0 14px}.muted{color:#617988}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:0;border-radius:10px;background:#087f8c;color:white;text-decoration:none;font:inherit;font-weight:700;cursor:pointer}.secondary{background:#eaf0f4;color:#28485a}.danger{background:#fff0ed;color:#a63f2d}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #e7edf1}.input{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid #cad8e1;border-radius:9px;font:inherit;font-size:16px}.row-actions{display:flex;gap:8px;flex-wrap:wrap}.flash{padding:10px 12px;background:#e7f5f2;color:#12695d;border-radius:8px;margin-bottom:12px}@media(max-width:600px){.top{padding:18px 14px}main{padding:0 12px}.card{padding:16px}.field{grid-template-columns:1fr}.row-actions .button,.actions .button{width:100%}}
+</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Netzdokumentation</small><h1>Dokumentationsarten verwalten</h1></a></header><main><div class="actions"><a class="button secondary" href="{{ url_for('network_home') }}">← Zur Netzdokumentation</a></div>{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
+<section class="card"><h2>Neue Dokumentationsart</h2><p class="muted">Lege einen Bereich an und richte danach die Felder für die Erfassung ein.</p><form class="field" method="post"><input type="hidden" name="action" value="create"><input class="input" name="name" maxlength="100" placeholder="Name, z. B. Switches" required autocomplete="off"><button class="button" type="submit">Dokumentationsart anlegen</button></form></section>
+<section class="card"><h2>Vorhandene Dokumentationsarten</h2>{% for item in doc_types %}<div class="field"><div><strong>{{ item.name }}</strong>{% if item.kind == 'lwl' %}<div class="muted">Bestehende LWL-Dokumentation</div>{% endif %}</div><div class="row-actions">{% if item.kind == 'lwl' %}<a class="button secondary" href="{{ url_for('lwl_index') }}">Öffnen</a>{% else %}<a class="button secondary" href="{{ url_for('network_fields',type_id=item.id) }}">Felder verwalten</a><a class="button secondary" href="{{ url_for('network_type',type_id=item.id) }}">Öffnen</a><form method="post" onsubmit="return confirm('Dokumentationsart und alle Einträge löschen?')"><input type="hidden" name="action" value="delete"><input type="hidden" name="type_id" value="{{ item.id }}"><button class="button danger" type="submit">Löschen</button></form>{% endif %}</div></div>{% else %}<p class="muted">Noch keine Dokumentationsarten angelegt.</p>{% endfor %}</section></main></body></html>'''
+
+
+NETWORK_TYPE_PAGE = r'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ doc_type.name }} · Netzdokumentation</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 980px)/2))}.top a{color:inherit;text-decoration:none}.top small{color:#a9c8df;font-weight:700;letter-spacing:.1em}.top h1{margin:5px 0;font-size:clamp(1.5rem,5vw,2.1rem)}main{max-width:980px;margin:22px auto;padding:0 16px}.card{background:white;border:1px solid #dfe7ed;border-radius:16px;padding:22px;margin-bottom:14px}.card h2{margin:0 0 14px}.muted{color:#617988}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:0;border-radius:10px;background:#087f8c;color:white;text-decoration:none;font:inherit;font-weight:700;cursor:pointer}.secondary{background:#eaf0f4;color:#28485a}.danger{background:#fff0ed;color:#a63f2d}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.input{width:100%;min-width:0;min-height:46px;padding:10px 12px;border:1px solid #cad8e1;border-radius:9px;font:inherit;font-size:16px}.entry label{display:block;font-weight:700;color:#405d70;margin-bottom:6px}.entry input[type=checkbox]{width:22px;height:22px}.checkbox-entry{display:flex;align-items:center;gap:10px;min-height:46px}.record{padding:14px 0;border-top:1px solid #e7edf1}.record-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}.record-item{overflow-wrap:anywhere}.flash{padding:10px 12px;background:#e7f5f2;color:#12695d;border-radius:8px;margin-bottom:12px}@media(max-width:600px){.top{padding:18px 14px}main{padding:0 12px}.card{padding:16px}.form-grid,.record-grid{grid-template-columns:1fr}.actions .button,.submit{width:100%}}
+</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Netzdokumentation</small><h1>{{ doc_type.name }}</h1></a></header><main><div class="actions"><a class="button secondary" href="{{ url_for('network_home') }}">← Zur Netzdokumentation</a><a class="button secondary" href="{{ url_for('network_fields',type_id=doc_type.id) }}">Felder verwalten</a></div>{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
+<section class="card"><h2>{{ doc_type.name }} dokumentieren</h2>{% if fields %}<form method="post"><div class="form-grid">{% for field in fields %}<div class="entry">{% if field.input_type == 'checkbox' %}<label for="field-{{ field.field_key }}">{{ field.label }}{% if field.required %} *{% endif %}</label><div class="checkbox-entry"><input id="field-{{ field.field_key }}" type="checkbox" name="{{ field.field_key }}" value="1"></div>{% else %}<label for="field-{{ field.field_key }}">{{ field.label }}{% if field.required %} *{% endif %}</label><input id="field-{{ field.field_key }}" class="input" name="{{ field.field_key }}" type="text" {% if field.required %}required{% endif %} autocomplete="off">{% endif %}</div>{% endfor %}</div><p><button class="button submit" type="submit">Eintrag speichern</button></p></form>{% else %}<p class="muted">Diese Dokumentationsart hat noch keine Felder. Lege sie unter „Felder verwalten“ an.</p>{% endif %}</section>
+<section class="card"><h2>Dokumentierte Einträge</h2>{% for record in records %}<article class="record"><div class="record-grid">{% for field in fields_all %}{% set value = record.data.get(field.field_key) %}{% if field.enabled and (value is not none and value != '' and value != false) %}<div class="record-item"><strong>{{ field.label }}:</strong> {% if field.input_type == 'checkbox' %}✓{% else %}{{ value }}{% endif %}</div>{% endif %}{% endfor %}</div><form method="post" onsubmit="return confirm('Diesen Eintrag löschen?')"><input type="hidden" name="action" value="delete_record"><input type="hidden" name="record_id" value="{{ record.id }}"><button class="button danger" type="submit">Eintrag löschen</button></form></article>{% else %}<p class="muted">Noch keine Einträge vorhanden.</p>{% endfor %}</section></main></body></html>'''
+
+
+NETWORK_FIELDS_PAGE = r'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Felder · {{ doc_type.name }}</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 1050px)/2))}.top a{color:inherit;text-decoration:none}.top small{color:#a9c8df;font-weight:700;letter-spacing:.1em}.top h1{margin:5px 0;font-size:clamp(1.5rem,5vw,2.1rem)}main{max-width:1050px;margin:22px auto;padding:0 16px}.card{background:white;border:1px solid #dfe7ed;border-radius:16px;padding:22px;margin-bottom:14px}.card h2{margin:0 0 14px}.muted{color:#617988}.button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:9px 14px;border:0;border-radius:9px;background:#087f8c;color:white;text-decoration:none;font:inherit;font-weight:700;cursor:pointer}.secondary{background:#eaf0f4;color:#28485a}.danger{background:#fff0ed;color:#a63f2d}.actions{display:flex;gap:8px;margin-bottom:14px}.field{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #e7edf1}.field-name{width:100%;min-width:0;height:42px;padding:8px 10px;border:1px solid #cad8e1;border-radius:8px;font:inherit;font-size:16px}.setting{display:flex;align-items:center;gap:6px;white-space:nowrap}.setting input{width:20px;height:20px}.add{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center}.flash{padding:10px 12px;background:#e7f5f2;color:#12695d;border-radius:8px;margin-bottom:12px}@media(max-width:760px){.top{padding:18px 14px}main{padding:0 12px}.card{padding:16px}.field{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.field-name{grid-column:1/-1}.field .button{width:100%}.add{grid-template-columns:repeat(2,minmax(0,1fr))}.add .field-name{grid-column:1/-1}.actions .button{width:100%}.actions{flex-direction:column}}
+</style></head><body><header class="top"><a href="{{ url_for('home') }}"><small>IT Inventar · Netzdokumentation</small><h1>Felder: {{ doc_type.name }}</h1></a></header><main><div class="actions"><a class="button secondary" href="{{ url_for('network_type',type_id=doc_type.id) }}">← Zur Dokumentation</a><a class="button secondary" href="{{ url_for('network_manage') }}">Dokumentationsarten verwalten</a></div>{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
+<section class="card"><h2>Vorhandene Felder</h2><p class="muted">Feldnamen, Sichtbarkeit, Pflicht und Checkbox-Typ lassen sich hier anpassen.</p>{% for field in fields %}<form class="field" method="post"><input type="hidden" name="action" value="update"><input type="hidden" name="field_id" value="{{ field.id }}"><input class="field-name" name="label" value="{{ field.label }}" required><label class="setting"><input type="checkbox" name="enabled" value="1" {% if field.enabled %}checked{% endif %}> Anzeigen</label><label class="setting"><input type="checkbox" name="required" value="1" {% if field.required %}checked{% endif %}> Pflicht</label><label class="setting"><input type="checkbox" name="is_checkbox" value="1" {% if field.input_type == 'checkbox' %}checked{% endif %}> Checkbox</label><button class="button" type="submit">Speichern</button><button class="button danger" name="action" value="delete" onclick="return confirm('Feld und gespeicherte Werte löschen?')">Feld löschen</button></form>{% else %}<p class="muted">Noch keine Felder vorhanden.</p>{% endfor %}</section>
+<section class="card"><h2>Feld hinzufügen</h2><form class="add" method="post"><input type="hidden" name="action" value="add"><input class="field-name" name="label" placeholder="Feldname" required><label class="setting"><input type="checkbox" name="required" value="1"> Pflichtfeld</label><label class="setting"><input type="checkbox" name="is_checkbox" value="1"> Checkbox</label><button class="button" type="submit">Hinzufügen</button></form></section></main></body></html>'''
+
+
+@app.get("/network/manage")
+@app.post("/network/manage")
+def network_manage():
+    conn = db()
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "create":
+            name = request.form.get("name", "").strip()
+            if not name:
+                flash("Bitte einen Namen eingeben.")
+            else:
+                try:
+                    conn.execute("INSERT INTO network_documentation_types (name,kind) VALUES (?, 'custom')", (name,))
+                    conn.commit()
+                    flash("Dokumentationsart angelegt. Ergänze jetzt ihre Felder.")
+                except sqlite3.IntegrityError:
+                    flash("Dieser Name ist bereits vergeben.")
+        elif action == "delete":
+            type_id = request.form.get("type_id", type=int)
+            item = conn.execute("SELECT id,kind FROM network_documentation_types WHERE id=?", (type_id,)).fetchone()
+            if item and item["kind"] != "lwl":
+                conn.execute("DELETE FROM network_documentation_records WHERE type_id=?", (type_id,))
+                conn.execute("DELETE FROM network_documentation_fields WHERE type_id=?", (type_id,))
+                conn.execute("DELETE FROM network_documentation_types WHERE id=?", (type_id,))
+                conn.commit()
+                flash("Dokumentationsart und ihre Einträge wurden gelöscht.")
+        conn.close()
+        return redirect(url_for("network_manage"))
+    types = conn.execute("SELECT * FROM network_documentation_types ORDER BY CASE WHEN kind='lwl' THEN 0 ELSE 1 END,name COLLATE NOCASE").fetchall()
+    conn.close()
+    return render_template_string(NETWORK_MANAGE_PAGE, doc_types=types)
+
+
+@app.get("/network/types/<int:type_id>")
+@app.post("/network/types/<int:type_id>")
+def network_type(type_id):
+    conn = db()
+    doc_type = conn.execute("SELECT * FROM network_documentation_types WHERE id=? AND kind='custom'", (type_id,)).fetchone()
+    if not doc_type:
+        conn.close()
+        abort(404)
+    fields_all = [dict(row) for row in conn.execute("SELECT * FROM network_documentation_fields WHERE type_id=? ORDER BY position,id", (type_id,)).fetchall()]
+    fields = [field for field in fields_all if field["enabled"]]
+    if request.method == "POST":
+        if request.form.get("action") == "delete_record":
+            record_id = request.form.get("record_id", type=int)
+            conn.execute("DELETE FROM network_documentation_records WHERE id=? AND type_id=?", (record_id,type_id))
+            conn.commit()
+            conn.close()
+            flash("Eintrag gelöscht.")
+            return redirect(url_for("network_type",type_id=type_id))
+        data = {}
+        missing = []
+        for field in fields:
+            value = "1" if field["input_type"] == "checkbox" and request.form.get(field["field_key"]) == "1" else ("" if field["input_type"] == "checkbox" else request.form.get(field["field_key"], "").strip())
+            data[field["field_key"]] = value
+            if field["required"] and not value:
+                missing.append(field["label"])
+        if missing:
+            conn.close()
+            flash("Bitte Pflichtfelder ausfüllen: " + ", ".join(missing))
+            return redirect(url_for("network_type",type_id=type_id))
+        conn.execute("INSERT INTO network_documentation_records (type_id,data) VALUES (?,?)", (type_id,json.dumps(data,ensure_ascii=False)))
+        conn.commit()
+        conn.close()
+        flash("Eintrag gespeichert.")
+        return redirect(url_for("network_type",type_id=type_id))
+    record_rows = conn.execute("SELECT * FROM network_documentation_records WHERE type_id=? ORDER BY id DESC", (type_id,)).fetchall()
+    records = []
+    for row in record_rows:
+        record = dict(row)
+        try:
+            record["data"] = json.loads(record.get("data") or "{}")
+        except (TypeError,ValueError):
+            record["data"] = {}
+        records.append(record)
+    conn.close()
+    return render_template_string(NETWORK_TYPE_PAGE,doc_type=doc_type,fields=fields,fields_all=fields_all,records=records)
+
+
+@app.get("/network/types/<int:type_id>/fields")
+@app.post("/network/types/<int:type_id>/fields")
+def network_fields(type_id):
+    conn = db()
+    doc_type = conn.execute("SELECT * FROM network_documentation_types WHERE id=? AND kind='custom'", (type_id,)).fetchone()
+    if not doc_type:
+        conn.close()
+        abort(404)
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            label = request.form.get("label", "").strip()
+            if label:
+                slug = re.sub(r"[^a-z0-9]+", "_", label.casefold()).strip("_") or "feld"
+                base = "custom_" + slug
+                field_key = base
+                suffix = 2
+                while conn.execute("SELECT 1 FROM network_documentation_fields WHERE type_id=? AND field_key=?", (type_id,field_key)).fetchone():
+                    field_key = base + "_" + str(suffix)
+                    suffix += 1
+                position = conn.execute("SELECT COALESCE(MAX(position),-1)+1 FROM network_documentation_fields WHERE type_id=?", (type_id,)).fetchone()[0]
+                input_type = "checkbox" if request.form.get("is_checkbox") == "1" else "text"
+                conn.execute("INSERT INTO network_documentation_fields (type_id,field_key,label,required,position,input_type) VALUES (?,?,?,?,?,?)",(type_id,field_key,label,1 if request.form.get("required")=="1" else 0,position,input_type))
+                conn.commit()
+                flash("Feld hinzugefügt.")
+        elif action == "update":
+            field_id = request.form.get("field_id", type=int)
+            conn.execute("UPDATE network_documentation_fields SET label=?,enabled=?,required=?,input_type=? WHERE id=? AND type_id=?",(request.form.get("label","").strip(),1 if request.form.get("enabled")=="1" else 0,1 if request.form.get("required")=="1" else 0,"checkbox" if request.form.get("is_checkbox")=="1" else "text",field_id,type_id))
+            conn.commit()
+            flash("Feld gespeichert.")
+        elif action == "delete":
+            field_id = request.form.get("field_id", type=int)
+            field = conn.execute("SELECT field_key FROM network_documentation_fields WHERE id=? AND type_id=?",(field_id,type_id)).fetchone()
+            if field:
+                rows = conn.execute("SELECT id,data FROM network_documentation_records WHERE type_id=?",(type_id,)).fetchall()
+                for row in rows:
+                    try:
+                        data=json.loads(row["data"] or "{}")
+                    except (TypeError,ValueError):
+                        data={}
+                    data.pop(field["field_key"],None)
+                    conn.execute("UPDATE network_documentation_records SET data=? WHERE id=?",(json.dumps(data,ensure_ascii=False),row["id"]))
+                conn.execute("DELETE FROM network_documentation_fields WHERE id=? AND type_id=?",(field_id,type_id))
+                conn.commit()
+                flash("Feld und seine gespeicherten Werte wurden gelöscht.")
+        conn.close()
+        return redirect(url_for("network_fields",type_id=type_id))
+    fields = conn.execute("SELECT * FROM network_documentation_fields WHERE type_id=? ORDER BY position,id",(type_id,)).fetchall()
+    conn.close()
+    return render_template_string(NETWORK_FIELDS_PAGE,doc_type=doc_type,fields=fields)
 
 
 @app.get("/network")
 def network_home():
-    return render_template_string(NETDOC_PAGE)
+    conn = db()
+    doc_types = conn.execute("SELECT * FROM network_documentation_types ORDER BY CASE WHEN kind='lwl' THEN 0 ELSE 1 END,name COLLATE NOCASE").fetchall()
+    conn.close()
+    return render_template_string(NETDOC_PAGE,doc_types=doc_types)
 
 @app.get("/devices")
 def index():
