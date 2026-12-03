@@ -36,7 +36,7 @@ Falls Portainer das Image nicht laden kann, im GitHub-Repository unter **Package
 
 Ein Vorgang kann mehrere Adressen enthalten. Jede gespeicherte Zeile steht für eine einzelne Steckverbindung beziehungsweise ein Kabel. Die Tabelle und die Exporte verwenden die bestehenden Spalten **Ort Str. Etage**, **DV / KVZ**, **Von Wo DV / KVZ / Geb. Vert.**, **Patchfeld / Kassette**, **Faser / Port**, **Nach Wo DV / KVZ**, **Patchfeld / Kassette 2**, **Faser**, **E** und **Bemerkung**. In der Spalte **E** kennzeichnet ein Häkchen die erledigte Kabelverbindung.
 
-Kabelverbindungen können bearbeitet, gelöscht und als erledigt markiert werden. Für jeden Vorgang steht ein CSV- und Excel-Export mit genau diesen Tabellenspalten bereit.
+Kabelverbindungen können bearbeitet, gelöscht und als erledigt markiert werden. Unter **LWL-Felder verwalten** lassen sich die Felder umbenennen, neu anordnen, ein- oder ausblenden und ergänzen. Eigene Felder können gelöscht werden; dabei werden ihre gespeicherten Werte entfernt. Das Adressfeld bleibt erforderlich. Die Standardspalten bleiben unverändert, bis du sie in der Felderverwaltung anpasst. CSV- und Excel-Exporte enthalten die aktuell sichtbaren Felder, aber weiterhin kein Startdatum.
 
 ## Dokumentationsvorlagen und Felder
 
