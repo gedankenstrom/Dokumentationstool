@@ -30,6 +30,14 @@ Falls Portainer das Image nicht laden kann, im GitHub-Repository unter **Package
 - Unter dem ausgewählten Standort zeigen anklickbare Tags die Anzahl der erfassten Geräte je Dokumentationsart. Ein Tipp auf einen Tag wählt die passende Dokumentationsart aus und springt zur zugehörigen Übersicht.
 - Beim Löschen eines Standorts werden nach Bestätigung auch alle zugehörigen Einträge gelöscht.
 
+## LWL-Verbindungen
+
+Über **LWL-Verbindungen** kannst du Glasfaserarbeiten unabhängig von den Gerätedokumentationen erfassen. Lege einen Vorgang mit einem Startdatum an; das Datum dient nur dazu, den Vorgang später wiederzufinden. Es wird nicht in die Kabeltabelle oder den Export aufgenommen.
+
+Ein Vorgang kann mehrere Adressen enthalten. Jede gespeicherte Zeile steht für eine einzelne Steckverbindung beziehungsweise ein Kabel. Die Tabelle und die Exporte verwenden die bestehenden Spalten **Ort Str. Etage**, **DV / KVZ**, **Von Wo DV / KVZ / Geb. Vert.**, **Patchfeld / Kassette**, **Faser / Port**, **Nach Wo DV / KVZ**, **Patchfeld / Kassette 2**, **Faser**, **E** und **Bemerkung**. In der Spalte **E** kennzeichnet ein Häkchen die erledigte Kabelverbindung.
+
+Kabelverbindungen können bearbeitet, gelöscht und als erledigt markiert werden. Für jeden Vorgang steht ein CSV- und Excel-Export mit genau diesen Tabellenspalten bereit.
+
 ## Dokumentationsvorlagen und Felder
 
 Du kannst eigene Dokumentationsarten anlegen, zum Beispiel für Access Points, Notebooks, Datendosen oder Switches. Die Access-Point-Vorlage bleibt als Startvorlage erhalten.
