@@ -32,7 +32,7 @@ def create_site(client):
     )
     assert response.status_code == 302
     # Select the default template explicitly after the initial blank selection.
-    assert client.get("/").status_code == 200
+    assert client.get("/devices").status_code == 200
     ap_type = rows("SELECT id FROM documentation_types WHERE name='Access Point'")[0]["id"]
     assert client.post("/documentation-type/select", data={"type_id": str(ap_type)}).status_code == 302
     with client.session_transaction() as session:
@@ -154,7 +154,7 @@ def test_template_manager_opens_selected_documentation_type(client):
     add_field(client, notebook_type, "Modell")
     client.post("/documentation-type/select", data={"type_id": str(notebook_type)})
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert f'href="/templates?type_id={notebook_type}">Vorlagen verwalten</a>' in page
 
     manager = client.get(f"/templates?type_id={notebook_type}").get_data(as_text=True)
@@ -180,7 +180,7 @@ def test_old_device_return_is_available_as_followup_without_new_rq_prefill(clien
     assert [field["label"] for field in return_fields] == ["Gerätetyp/Modell", "Seriennummer"]
     assert all(field["required"] for field in return_fields)
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     picker = page.split('id="followup_type_id"', 1)[1].split("</select>", 1)[0]
     assert '<strong class="next-step-title">Nächster Schritt (optional)</strong>' in page
     assert "ein weiteres Gerät dokumentieren oder ein Altgerät zurücknehmen." in page
@@ -202,7 +202,7 @@ def test_old_device_return_is_available_as_followup_without_new_rq_prefill(clien
         assert session["documentation_type_id"] == return_type["id"]
         assert session["followup_context"]["rq_number"] == "NB-NEW-123"
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Gerätetyp/Modell" in page
     assert "Seriennummer" in page
     assert "Altgerät zurücknehmen" in page
@@ -248,7 +248,7 @@ def test_followup_device_inherits_v_and_rq_numbers(client):
     return_type = rows("SELECT id FROM documentation_types WHERE name='Altgeräte-Rücknahme'")[0]["id"]
     client.post("/documentation-type/select", data={"type_id": str(notebook_type)})
 
-    response = client.get("/").get_data(as_text=True)
+    response = client.get("/devices").get_data(as_text=True)
     assert "Nächster Schritt (optional)" in response
     picker = response.split('id="followup_type_id"', 1)[1].split("</select>", 1)[0]
     assert f'<option value="{monitor_type}">Monitor</option>' in picker
@@ -281,7 +281,7 @@ def test_followup_device_inherits_v_and_rq_numbers(client):
         }
         assert session["documentation_type_id"] == monitor_type
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert 'name="custom_v_nummer" value="V-123"' in page
     assert 'name="custom_rq_nummer" value="NB-123"' in page
     assert 'name="custom_raum" value="Büro 2.14"' in page
@@ -315,7 +315,7 @@ def test_followup_device_inherits_v_and_rq_numbers(client):
             "rq_number": "NB-123",
             "room": "Büro 2.14",
         }
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Altgerät zurücknehmen" in page
     assert "Gerätetyp/Modell" in page and "Seriennummer" in page
     response = client.post(
@@ -385,7 +385,7 @@ def test_deleted_access_point_field_stays_deleted_after_next_request(client):
     assert response.status_code == 302
 
     # The next request initializes the database again; the deleted field must not be reseeded.
-    assert client.get("/").status_code == 200
+    assert client.get("/devices").status_code == 200
     assert not rows(
         "SELECT field_key FROM documentation_fields WHERE type_id=? AND field_key='room'",
         (ap_type,),
@@ -403,7 +403,7 @@ def test_site_summary_shows_documented_counts_per_type(client):
     assert client.post("/save", data={"custom_raum": "Raum 2"}).status_code == 302
 
     empty_type = create_type(client, "Datendose")
-    response = client.get("/")
+    response = client.get("/devices")
     assert response.status_code == 200
     page = response.get_data(as_text=True)
     assert 'class="site-doc-tag"' in page
@@ -419,7 +419,7 @@ def test_site_delete_list_distinguishes_same_address_by_inventory_number(client)
         data={"street": "Teststraße", "house_number": "12", "inventory_number": ""},
     )
 
-    response = client.get("/")
+    response = client.get("/devices")
     assert response.status_code == 200
     page = response.get_data(as_text=True)
     assert "IM-/VITKO: IM-42" in page
@@ -428,7 +428,7 @@ def test_site_delete_list_distinguishes_same_address_by_inventory_number(client)
 
 def test_site_delete_list_has_address_and_inventory_search(client):
     create_site(client)
-    response = client.get("/")
+    response = client.get("/devices")
     assert response.status_code == 200
     page = response.get_data(as_text=True)
     assert 'id="site-delete-search"' in page
@@ -472,7 +472,7 @@ def test_old_device_model_dropdown_is_shared_across_sites(client):
         data={"street": "Zweite Straße", "house_number": "8", "inventory_number": ""},
     )
     assert response.status_code == 302
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert '<select autocomplete="off" class="remembered-select" id="custom_device_type_model_choice"' in page
     assert 'value="Lenovo ThinkPad"' in page
     assert "Lenovo ThinkPad</option>" in page
@@ -485,7 +485,7 @@ def test_documentation_type_selector_separates_old_device_return(client):
     )[0]["id"]
     client.post("/documentation-type/select", data={"type_id": str(return_type)})
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     selector = page.split('name="type_id"', 1)[1].split("</select>", 1)[0]
     assert '<optgroup label="Geräte dokumentieren">' in selector
     assert '<optgroup label="Altgerät zurücknehmen">' in selector
@@ -502,7 +502,7 @@ def test_standalone_old_device_return_can_continue_with_new_device(client):
     )[0]["id"]
     client.post("/documentation-type/select", data={"type_id": str(return_type)})
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     picker = page.split('id="followup_type_id"', 1)[1].split("</select>", 1)[0]
     assert '<strong class="next-step-title">Nächster Schritt (optional)</strong>' in page
     assert '<optgroup label="Altgerät zurücknehmen">' in picker
@@ -521,7 +521,7 @@ def test_standalone_old_device_return_can_continue_with_new_device(client):
     assert response.status_code == 302
     with client.session_transaction() as session:
         assert session["documentation_type_id"] == notebook_type
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Notebook dokumentieren" in page
     assert 'name="custom_v_nummer" value=""' in page
     assert 'name="custom_rq_nummer" value=""' in page
@@ -546,7 +546,7 @@ def test_access_point_offers_followup_and_old_device_next_step(client):
     add_field(client, notebook_type, "V Nummer")
     add_field(client, notebook_type, "RQ Nummer")
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     picker = page.split('id="followup_type_id"', 1)[1].split("</select>", 1)[0]
     assert '<strong class="next-step-title">Nächster Schritt (optional)</strong>' in page
     assert '<optgroup label="Folgegerät dokumentieren">' in picker
@@ -562,7 +562,7 @@ def test_access_point_offers_followup_and_old_device_next_step(client):
     assert response.status_code == 302
     with client.session_transaction() as session:
         assert session["documentation_type_id"] == notebook_type
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Notebook dokumentieren" in page
     assert 'name="custom_v_nummer" value=""' in page
     assert 'name="custom_rq_nummer" value=""' in page
@@ -574,7 +574,7 @@ def test_access_point_can_be_selected_as_followup(client):
         "SELECT id FROM documentation_types WHERE name='Access Point'"
     )[0]["id"]
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     picker = page.split('id="followup_type_id"', 1)[1].split("</select>", 1)[0]
     assert f'<option value="{ap_type}">Access Point</option>' in picker
 
@@ -599,7 +599,7 @@ def test_site_documentation_tag_opens_matching_device_overview(client):
         "SELECT id FROM documentation_types WHERE name='Access Point'"
     )[0]["id"]
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert f'href="/documentation-type/select-from-tag/{ap_type}"' in page
     assert "Access Point 1</a>" in page
 
@@ -641,12 +641,12 @@ def test_edit_entry_can_start_followup_documentation(client):
         assert session["documentation_type_id"] == notebook_type
     updated = rows("SELECT room FROM access_points WHERE id=?", (record_id,))
     assert updated[0]["room"] == "Raum 2"
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Notebook dokumentieren" in page
 
 
 def test_documentation_type_starts_with_choose_template_prompt(client):
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert '<option value="" selected>Vorlage wählen …</option>' in page
     assert "Access Point dokumentieren" not in page
     assert "Dokumentierte Access Point-Einträge" not in page
@@ -656,32 +656,32 @@ def test_documentation_type_starts_with_choose_template_prompt(client):
         data={"street": "Teststraße", "house_number": "12", "inventory_number": ""},
     )
     assert response.status_code == 302
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Wähle oben eine Dokumentationsart aus, um Einträge zu erfassen." in page
     assert '<option value="" selected>Vorlage wählen …</option>' in page
 
 
 def test_stale_documentation_type_selection_can_be_cleared(client):
-    client.get("/")
+    client.get("/devices")
     client.post(
         "/sites/create",
         data={"street": "Teststraße", "house_number": "12", "inventory_number": ""},
     )
-    client.get("/")
+    client.get("/devices")
     ap_type = rows("SELECT id FROM documentation_types WHERE name='Access Point'")[0]["id"]
     with client.session_transaction() as session:
         session["documentation_type_id"] = ap_type
         session.pop("_documentation_type_prompt_initialized", None)
 
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert '<option value="" selected>Vorlage wählen …</option>' in page
     assert "Access Point dokumentieren" not in page
 
     client.post("/documentation-type/select", data={"type_id": str(ap_type)})
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert "Access Point dokumentieren" in page
 
     client.post("/documentation-type/select", data={"type_id": ""})
-    page = client.get("/").get_data(as_text=True)
+    page = client.get("/devices").get_data(as_text=True)
     assert '<option value="" selected>Vorlage wählen …</option>' in page
     assert "Access Point dokumentieren" not in page
