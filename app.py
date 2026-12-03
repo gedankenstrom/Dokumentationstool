@@ -10,6 +10,7 @@ import re
 import sqlite3
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 app = Flask(__name__)
 DB_PATH = os.environ.get("DATABASE_PATH", "/data/inventory.db")
@@ -137,9 +138,29 @@ def db():
         patchfield_to TEXT NOT NULL DEFAULT '',
         fiber_to TEXT NOT NULL DEFAULT '',
         completed INTEGER NOT NULL DEFAULT 0,
-        comment TEXT NOT NULL DEFAULT ''
+        comment TEXT NOT NULL DEFAULT '',
+        custom_data TEXT NOT NULL DEFAULT '{}'
     )""")
+    lwl_connection_columns = {row["name"] for row in conn.execute("PRAGMA table_info(lwl_connections)")}
+    if "custom_data" not in lwl_connection_columns:
+        conn.execute("ALTER TABLE lwl_connections ADD COLUMN custom_data TEXT NOT NULL DEFAULT '{}'")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_lwl_connections_job ON lwl_connections(job_id,id)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS lwl_fields (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        field_key TEXT NOT NULL UNIQUE,
+        label TEXT NOT NULL,
+        required INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        position INTEGER NOT NULL DEFAULT 0,
+        is_custom INTEGER NOT NULL DEFAULT 0
+    )""")
+    if not conn.execute("SELECT 1 FROM app_migrations WHERE name='lwl_fields_seeded'").fetchone():
+        for position, (field_key, label) in enumerate(LWL_COLUMNS):
+            conn.execute(
+                "INSERT OR IGNORE INTO lwl_fields (field_key,label,required,enabled,position,is_custom) VALUES (?,?,?,1,?,0)",
+                (field_key,label,1 if field_key=="place" else 0,position),
+            )
+        conn.execute("INSERT INTO app_migrations (name) VALUES ('lwl_fields_seeded')")
     if not conn.execute("SELECT 1 FROM app_migrations WHERE name='ap_model_uses_managed_dropdown'").fetchone():
         conn.execute("UPDATE documentation_fields SET remember_values=1 WHERE type_id=? AND field_key='ap_model'", (ap_type_id,))
         conn.execute("INSERT INTO app_migrations (name) VALUES ('ap_model_uses_managed_dropdown')")
@@ -208,6 +229,27 @@ def db():
     conn.execute("UPDATE access_points SET doc_type_id=? WHERE doc_type_id IS NULL", (ap_type_id,))
     conn.commit()
     return conn
+
+
+def get_lwl_fields(conn, enabled_only=False):
+    where = "WHERE enabled=1" if enabled_only else ""
+    return [
+        dict(row)
+        for row in conn.execute(
+            "SELECT * FROM lwl_fields " + where + " ORDER BY position,id"
+        ).fetchall()
+    ]
+
+
+def lwl_record_dict(row):
+    record = dict(row)
+    try:
+        extra = json.loads(record.get("custom_data") or "{}")
+    except (TypeError, ValueError):
+        extra = {}
+    if isinstance(extra, dict):
+        record.update(extra)
+    return record
 
 
 def get_types(conn):
@@ -343,14 +385,110 @@ LWL_PAGE = r'''<!doctype html>
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 1120px)/2))}.top small{color:#a9c8df;text-transform:uppercase;letter-spacing:.1em;font-weight:700}.top h1{margin:5px 0;font-size:clamp(1.35rem,4vw,2rem)}.top a{color:#d1e2ef}.top p{margin:5px 0 0;color:#d1e2ef}main{max-width:1120px;margin:20px auto;padding:0 16px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:20px;margin-bottom:18px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 12px;font-size:1.08rem}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:0;border-radius:10px;padding:12px 16px;background:#087f8c;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;font-size:.95rem}.button.secondary{background:#fff;color:#254357;border:1px solid #d6e1e8}.button.danger{background:#fff0ed;color:#a63f2d;border:1px solid #f0d5ce}.actions,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.page-actions{margin-bottom:18px}.muted{color:#617988}.note{font-size:.87rem;color:#617988;margin:8px 0}.searchrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:10px;width:100%;min-width:0}.searchrow>*{min-width:0}.searchrow input{display:block;width:100%;max-width:100%;min-width:0;flex:none;box-sizing:border-box}.searchrow button{white-space:nowrap}.input, input[type=date],input[type=text]{min-width:0;width:100%;height:46px;padding:10px 12px;border:1px solid #cad8e1;border-radius:9px;background:#fff;font:inherit}input,select,textarea{font-size:16px}.job-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}.job-create-form{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:end;width:100%;min-width:0}.job-date-field{min-width:0;width:100%;max-width:100%;overflow:hidden}.job-date-field label{display:block;margin:0 0 6px;font-size:.83rem;font-weight:700;color:#405a6b}.job-date-field input[type=date]{display:block;width:100%!important;max-width:100%!important;min-width:0!important;min-inline-size:0;max-inline-size:100%;box-sizing:border-box!important;-webkit-appearance:none;appearance:none}.job-actions form{margin:0}.job{display:block;border:1px solid #dfe8ed;border-radius:10px;padding:12px;background:#f8fafb;color:#203746;text-decoration:none}.job.active{border-color:#087f8c;background:#e8f5f4}.job strong,.job small{display:block}.job small{color:#617988;margin-top:3px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.connection-form .grid{gap:12px}.field{min-width:0}.connection-form .field input{height:46px;padding:10px 12px}.field label{display:block;font-size:.83rem;font-weight:700;color:#405a6b;margin:0 0 6px}.checkbox{display:flex;align-items:center;gap:10px;margin:16px 0;padding:12px;border:1px solid #d6e1e8;border-radius:10px;background:#f7fafb;font-weight:650}.checkbox input{flex:none;width:20px;height:20px;margin:0;accent-color:#087f8c}.flash{padding:11px 12px;border-radius:9px;background:#e7f5f2;color:#12695d;margin-bottom:12px}.tablewrap{overflow:auto}table{width:100%;min-width:1120px;border-collapse:collapse;font-size:.84rem}th{position:sticky;top:0;text-align:left;background:#102b46;color:#fff;padding:9px;border:1px solid #d7e1e8}td{padding:9px;border:1px solid #e1e9ee;vertical-align:top;overflow-wrap:anywhere}.mobile-list{display:none}.mobile-item{border:1px solid #e1e9ee;background:#f8fafb;border-radius:11px;padding:12px;margin:8px 0}.mobile-heading{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.mobile-heading strong{overflow-wrap:anywhere}.badge{display:inline-flex;padding:4px 8px;border-radius:999px;background:#fff0dc;color:#80501d;font-weight:700;font-size:.75rem;white-space:nowrap}.badge.done{background:#e2f4ee;color:#176b58}.mobile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}.mobile-field{min-width:0;background:#fff;border:1px solid #e6edf1;border-radius:8px;padding:8px}.mobile-field small{display:block;color:#718491;font-size:.68rem;font-weight:700;text-transform:uppercase;margin-bottom:3px}.mobile-field span{overflow-wrap:anywhere}.connection-actions{display:grid;grid-template-columns:minmax(180px,1fr);gap:8px;min-width:190px}.connection-actions form{display:flex;margin:0}.connection-actions>*{width:100%;min-width:0}.connection-actions .button{width:100%;min-height:46px;padding:9px 10px;text-align:center;white-space:normal}.mobile-item form{display:inline-flex}.mobile-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.mobile-actions>*{width:100%;min-width:0}.mobile-actions form{display:flex}.mobile-actions .button{width:100%;min-height:46px;flex:none;padding:9px 10px;text-align:center;white-space:normal}@media(max-width:700px){main{margin:17px auto;padding:0 8px}.top{padding:20px 16px}.card{padding:16px 12px;border-radius:13px;margin-bottom:14px}.job-create-form{grid-template-columns:minmax(0,1fr);width:100%}.job-date-field{width:100%;max-width:100%;min-width:0;overflow:hidden}.job-date-field input[type=date]{display:block;width:100%!important;max-width:100%!important;min-width:0!important;min-inline-size:0;max-inline-size:100%;box-sizing:border-box!important;-webkit-appearance:none;appearance:none}.job-create-form>.button{width:100%;min-height:46px}.job-actions{flex-direction:column;align-items:stretch;gap:9px}.job-actions>*,.job-actions form,.job-actions .button,.job-actions form .button{width:100%;min-width:0;flex:none;min-height:46px;text-align:center;white-space:normal}.job-actions form{display:flex}.grid{grid-template-columns:1fr;gap:12px}.connection-form{width:100%}.connection-form .field{width:100%;min-width:0}.connection-form .field input{display:block;width:100%;max-width:none;min-width:0;height:46px}.connection-form .actions .button{flex:1;text-align:center;min-height:46px}.actions .button{flex:1}.desktop-list{display:none}.mobile-list{display:block}.searchrow .button{flex:none}.job-list{grid-template-columns:1fr}}
 </style></head><body><header class="top"><small>IT Inventar · Dokumentation</small><h1>LWL-Verbindungen</h1><p>Mehrere Adressen und einzelne Kabelverbindungen in einem Vorgang dokumentieren.</p></header><main>
 {% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
-<div class="actions page-actions"><a class="button secondary" href="{{ url_for('index') }}">Zur Gerätedokumentation</a><a class="button" href="#new-job">＋ LWL-Vorgang anlegen</a></div>
+<div class="actions page-actions"><a class="button secondary" href="{{ url_for('index') }}">Zur Gerätedokumentation</a><a class="button secondary" href="{{ url_for('lwl_manage_fields') }}">LWL-Felder verwalten</a><a class="button" href="#new-job">＋ LWL-Vorgang anlegen</a></div>
 <section class="card"><h2>LWL-Vorgänge</h2><form class="searchrow" method="get" action="{{ url_for('lwl_index') }}"><input class="input" type="search" name="q" value="{{ q }}" placeholder="Nach Startdatum oder Adresse suchen" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="button secondary" type="submit">Suchen</button></form>
 {% if jobs %}<div class="job-list">{% for j in jobs %}<a class="job {% if job and job.id==j.id %}active{% endif %}" href="{{ url_for('lwl_index',job_id=j.id,q=q) }}"><strong>LWL-Vorgang #{{ j.id }}</strong><small>Startdatum: {{ j.start_date }} · {{ j.connection_count }} Kabelverbindungen</small>{% if j.address_summary %}<small>{{ j.address_summary }}</small>{% endif %}</a>{% endfor %}</div>{% elif q %}<p class="muted">Keine passenden LWL-Vorgänge gefunden.</p>{% else %}<p class="muted">Noch kein LWL-Vorgang angelegt.</p>{% endif %}</section>
 <section class="card" id="new-job"><h2>Neuen LWL-Vorgang anlegen</h2><form method="post" action="{{ url_for('lwl_job_create') }}" class="job-create-form"><div class="job-date-field"><label for="lwl-start-date">Startdatum</label><input id="lwl-start-date" type="date" name="start_date" value="{{ today }}" required></div><button class="button" type="submit">Vorgang anlegen</button></form><p class="note">Das Datum dient nur zum Wiederfinden. Es wird nicht in die Kabeltabelle oder den Export übernommen.</p></section>
 {% if job %}<section class="card"><h2>LWL-Vorgang #{{ job.id }}</h2><p class="muted">Startdatum: <strong>{{ job.start_date }}</strong> · {{ connections|length }} Kabelverbindungen</p><div class="actions job-actions"><a class="button secondary" href="{{ url_for('lwl_export_csv',job_id=job.id) }}">CSV herunterladen</a><a class="button secondary" href="{{ url_for('lwl_export_xlsx',job_id=job.id) }}">Excel herunterladen</a><form method="post" action="{{ url_for('lwl_job_delete',job_id=job.id) }}" onsubmit="return confirm('Diesen LWL-Vorgang mit allen Kabelverbindungen löschen?')"><button class="button danger" type="submit">Vorgang löschen</button></form></div></section>
-<section class="card" id="connections"><h2>{% if editing %}Kabelverbindung bearbeiten{% else %}Kabelverbindung hinzufügen{% endif %}</h2><form class="connection-form" method="post" action="{{ url_for('lwl_connection_update') if editing else url_for('lwl_connection_add') }}"><input type="hidden" name="job_id" value="{{ job.id }}">{% if editing %}<input type="hidden" name="connection_id" value="{{ editing.id }}">{% endif %}<div class="grid">{% for key,label in lwl_columns if key!='completed' %}<div class="field"><label for="lwl-{{ key }}">{{ label }}{% if key=='place' %} · Adresse{% endif %}</label><input id="lwl-{{ key }}" name="{{ key }}" value="{{ editing[key] if editing else '' }}" {% if key=='place' %}placeholder="Ort, Straße, Etage" required{% endif %} autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></div>{% endfor %}</div><label class="checkbox"><input type="checkbox" name="completed" value="1" {% if editing and editing.completed %}checked{% endif %}> Erledigt (E)</label><div class="actions"><button class="button" type="submit">{% if editing %}Änderungen speichern{% else %}Kabelverbindung speichern{% endif %}</button>{% if editing %}<a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id) }}">Abbrechen</a>{% endif %}</div></form></section>
-<section class="card"><h2>Kabelverbindungen</h2>{% if connections %}<div class="tablewrap desktop-list"><table><thead><tr>{% for key,label in lwl_columns %}<th>{{ label }}</th>{% endfor %}<th>Aktionen</th></tr></thead><tbody>{% for c in connections %}<tr>{% for key,label in lwl_columns %}<td>{% if key=='completed' %}{% if c.completed %}✓{% endif %}{% else %}{{ c[key] }}{% endif %}</td>{% endfor %}<td class="connection-actions"><a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id,edit_id=c.id) }}">Bearbeiten</a><form method="post" action="{{ url_for('lwl_connection_toggle',connection_id=c.id) }}"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button secondary" type="submit">{% if c.completed %}Erledigt zurücknehmen{% else %}Als erledigt markieren{% endif %}</button></form><form method="post" action="{{ url_for('lwl_connection_delete',connection_id=c.id) }}" onsubmit="return confirm('Diese Kabelverbindung löschen?')"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button danger" type="submit">Löschen</button></form></td></tr>{% endfor %}</tbody></table></div><div class="mobile-list">{% for c in connections %}<article class="mobile-item"><div class="mobile-heading"><strong>{{ c.place }}</strong><span class="badge {% if c.completed %}done{% endif %}">{% if c.completed %}Erledigt{% else %}Offen{% endif %}</span></div><div class="mobile-fields">{% for key,label in lwl_columns if key!='place' and key!='completed' %}<div class="mobile-field"><small>{{ label }}</small><span>{{ c[key] or '–' }}</span></div>{% endfor %}</div><div class="mobile-actions"><a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id,edit_id=c.id) }}">Bearbeiten</a><form method="post" action="{{ url_for('lwl_connection_toggle',connection_id=c.id) }}"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button secondary" type="submit">{% if c.completed %}Erledigt zurücknehmen{% else %}Als erledigt markieren{% endif %}</button></form><form method="post" action="{{ url_for('lwl_connection_delete',connection_id=c.id) }}" onsubmit="return confirm('Diese Kabelverbindung löschen?')"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button danger" type="submit">Löschen</button></form></div></article>{% endfor %}</div>{% else %}<p class="muted">Für diesen Vorgang wurden noch keine Kabelverbindungen erfasst.</p>{% endif %}</section>{% endif %}
+<section class="card" id="connections"><h2>{% if editing %}Kabelverbindung bearbeiten{% else %}Kabelverbindung hinzufügen{% endif %}</h2><form class="connection-form" method="post" action="{{ url_for('lwl_connection_update') if editing else url_for('lwl_connection_add') }}"><input type="hidden" name="job_id" value="{{ job.id }}">{% if editing %}<input type="hidden" name="connection_id" value="{{ editing.id }}">{% endif %}<div class="grid">{% for key,label in lwl_columns if key!='completed' %}<div class="field"><label for="lwl-{{ key }}">{{ label }}{% if key=='place' %} · Adresse{% endif %}</label><input id="lwl-{{ key }}" name="{{ key }}" value="{{ editing.get(key,'') if editing else '' }}" {% if key=='place' %}placeholder="Ort, Straße, Etage"{% endif %} {% if key in lwl_required_keys %}required{% endif %} autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></div>{% endfor %}</div>{% if 'completed' in lwl_field_keys %}<label class="checkbox"><input type="checkbox" name="completed" value="1" {% if editing and editing.completed %}checked{% endif %}> Erledigt ({{ lwl_labels.get('completed','E') }})</label>{% endif %}<div class="actions"><button class="button" type="submit">{% if editing %}Änderungen speichern{% else %}Kabelverbindung speichern{% endif %}</button>{% if editing %}<a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id) }}">Abbrechen</a>{% endif %}</div></form></section>
+<section class="card"><h2>Kabelverbindungen</h2>{% if connections %}<div class="tablewrap desktop-list"><table><thead><tr>{% for key,label in lwl_columns %}<th>{{ label }}</th>{% endfor %}<th>Aktionen</th></tr></thead><tbody>{% for c in connections %}<tr>{% for key,label in lwl_columns %}<td>{% if key=='completed' %}{% if c.completed %}✓{% endif %}{% else %}{{ c.get(key,'') }}{% endif %}</td>{% endfor %}<td class="connection-actions"><a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id,edit_id=c.id) }}">Bearbeiten</a>{% if 'completed' in lwl_field_keys %}<form method="post" action="{{ url_for('lwl_connection_toggle',connection_id=c.id) }}"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button secondary" type="submit">{% if c.completed %}Erledigt zurücknehmen{% else %}Als erledigt markieren{% endif %}</button></form>{% endif %}<form method="post" action="{{ url_for('lwl_connection_delete',connection_id=c.id) }}" onsubmit="return confirm('Diese Kabelverbindung löschen?')"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button danger" type="submit">Löschen</button></form></td></tr>{% endfor %}</tbody></table></div><div class="mobile-list">{% for c in connections %}<article class="mobile-item"><div class="mobile-heading"><strong>{{ c.place }}</strong>{% if 'completed' in lwl_field_keys %}<span class="badge {% if c.completed %}done{% endif %}">{% if c.completed %}Erledigt{% else %}Offen{% endif %}</span>{% endif %}</div><div class="mobile-fields">{% for key,label in lwl_columns if key!='place' and key!='completed' %}<div class="mobile-field"><small>{{ label }}</small><span>{{ c.get(key,'') or '–' }}</span></div>{% endfor %}</div><div class="mobile-actions"><a class="button secondary" href="{{ url_for('lwl_index',job_id=job.id,edit_id=c.id) }}">Bearbeiten</a>{% if 'completed' in lwl_field_keys %}<form method="post" action="{{ url_for('lwl_connection_toggle',connection_id=c.id) }}"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button secondary" type="submit">{% if c.completed %}Erledigt zurücknehmen{% else %}Als erledigt markieren{% endif %}</button></form>{% endif %}<form method="post" action="{{ url_for('lwl_connection_delete',connection_id=c.id) }}" onsubmit="return confirm('Diese Kabelverbindung löschen?')"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button danger" type="submit">Löschen</button></form></div></article>{% endfor %}</div>{% else %}<p class="muted">Für diesen Vorgang wurden noch keine Kabelverbindungen erfasst.</p>{% endif %}</section>{% endif %}
 </main></body></html>'''
+
+
+
+LWL_FIELDS_PAGE = r'''<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="format-detection" content="telephone=no"><title>LWL-Felder verwalten · Dokumentation</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b3a;background:#f2f6f9}*{box-sizing:border-box}body{margin:0}.top{background:#102b46;color:#fff;padding:22px max(18px,calc((100% - 900px)/2))}.top small{color:#a9c8df;text-transform:uppercase;letter-spacing:.1em;font-weight:700}.top h1{margin:5px 0;font-size:clamp(1.35rem,4vw,2rem)}main{max-width:900px;margin:20px auto;padding:0 16px}.card{background:#fff;border:1px solid #e0e8ee;border-radius:16px;padding:20px;margin-bottom:18px;box-shadow:0 5px 18px #16324a0a}.card h2{margin:0 0 12px;font-size:1.08rem}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:0;border-radius:10px;padding:10px 14px;background:#087f8c;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.button.secondary{background:#fff;color:#254357;border:1px solid #d6e1e8}.button.danger{background:#fff0ed;color:#a63f2d;border:1px solid #f0d5ce}.flash{padding:11px 12px;border-radius:9px;background:#e7f5f2;color:#12695d;margin-bottom:12px}.note{font-size:.87rem;color:#617988}.field-row{display:grid;grid-template-columns:minmax(100px,auto) minmax(140px,1fr) auto auto auto 42px 42px auto;gap:8px;align-items:center;padding:11px 0;border-top:1px solid #e7edf1}.field-row input[type=text]{min-width:0;width:100%;height:44px;padding:9px 11px;border:1px solid #cad8e1;border-radius:9px;font:inherit;font-size:16px}.field-row label{display:flex;align-items:center;gap:6px;white-space:nowrap}.field-row label input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#087f8c}.field-row button{min-height:42px}.move-button,.arrow-placeholder{width:42px;height:42px;padding:0;display:inline-flex;align-items:center;justify-content:center}.arrow-placeholder{visibility:hidden}.add-field{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px;align-items:center}.add-field input[type=text]{min-width:0;width:100%;height:44px;padding:9px 11px;border:1px solid #cad8e1;border-radius:9px;font:inherit;font-size:16px}.add-field label{display:flex;align-items:center;gap:6px;white-space:nowrap}.add-field label input{width:20px;height:20px;accent-color:#087f8c}
+@media(max-width:700px){main{margin:17px auto;padding:0 12px}.top{padding:20px 16px}.card{padding:16px 12px;border-radius:13px;margin-bottom:14px}.field-row{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.field-row .show-toggle{grid-column:1/3}.field-row .required-toggle{grid-column:3/5}.field-row .field-name{grid-column:1/-1}.field-row .save-field{grid-column:1/3;width:100%}.field-row .move-button,.field-row .arrow-placeholder{width:100%}.field-row .delete-field{grid-column:1/-1;width:100%}.add-field{grid-template-columns:minmax(0,1fr) auto}.add-field input[name=label]{grid-column:1/-1}.add-field>.button{grid-column:1/-1;width:100%}.actions .button{width:100%;text-align:center}}
+</style></head><body><header class="top"><small>IT Inventar · Dokumentation</small><h1>LWL-Felder verwalten</h1></header><main>
+{% with messages=get_flashed_messages() %}{% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}{% endwith %}
+<div class="actions"><a class="button secondary" href="{{ url_for('lwl_index') }}">← Zur LWL-Dokumentation</a></div>
+<section class="card"><h2>Felder der Kabelverbindung</h2><p class="note">Änderungen an Anzeigename und Sichtbarkeit gelten für die Eingabemaske und den CSV-/Excel-Export. Das Adressfeld bleibt erforderlich, damit jede Kabelverbindung einer Adresse zugeordnet ist. Ausgeblendete Felder und ihre vorhandenen Werte bleiben gespeichert.</p>
+{% for f in fields %}<form class="field-row" method="post"><input type="hidden" name="action" value="update_field"><input type="hidden" name="field_id" value="{{ f.id }}"><label class="show-toggle"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %} {% if f.field_key=='place' %}disabled{% endif %}> Anzeigen</label><input class="field-name" type="text" name="label" value="{{ f.label }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required><label class="required-toggle"><input type="checkbox" name="required" value="1" {% if f.required %}checked{% endif %} {% if f.field_key=='place' %}disabled{% endif %}> Pflicht</label><button class="button save-field" type="submit">Speichern</button>{% if loop.first %}<span class="arrow-placeholder" aria-hidden="true"></span>{% else %}<button class="button secondary move-button" type="submit" name="move" value="up" aria-label="Feld nach oben">↑</button>{% endif %}{% if loop.last %}<span class="arrow-placeholder" aria-hidden="true"></span>{% else %}<button class="button secondary move-button" type="submit" name="move" value="down" aria-label="Feld nach unten">↓</button>{% endif %}{% if f.field_key=='place' %}<span></span>{% else %}<button class="button danger delete-field" type="submit" name="delete_field" value="1" onclick="return confirm('Dieses Feld und seine gespeicherten Werte löschen?')">Feld löschen</button>{% endif %}</form>{% endfor %}
+</section>
+<section class="card"><h2>Feld hinzufügen</h2><form class="add-field" method="post"><input type="hidden" name="action" value="add_field"><input type="text" name="label" placeholder="z. B. Muffe / Spleißpunkt" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" required><label><input type="checkbox" name="required" value="1"> Pflichtfeld</label><button class="button" type="submit">Feld hinzufügen</button></form></section>
+</main></body></html>'''
+
+
+@app.route("/lwl/fields", methods=["GET", "POST"])
+def lwl_manage_fields():
+    conn = db()
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        if action == "add_field":
+            label = request.form.get("label", "").strip()
+            if label:
+                slug = re.sub(r"[^a-z0-9]+", "_", label.casefold()).strip("_") or "feld"
+                base_key = "custom_" + slug
+                field_key = base_key
+                suffix = 2
+                while conn.execute("SELECT 1 FROM lwl_fields WHERE field_key=?", (field_key,)).fetchone():
+                    field_key = base_key + "_" + str(suffix)
+                    suffix += 1
+                position = conn.execute("SELECT COALESCE(MAX(position),-1)+1 FROM lwl_fields").fetchone()[0]
+                conn.execute(
+                    "INSERT INTO lwl_fields (field_key,label,required,enabled,position,is_custom) VALUES (?,?,?,1,?,1)",
+                    (field_key,label,1 if request.form.get("required") else 0,position),
+                )
+                conn.commit()
+                flash("LWL-Feld hinzugefügt.")
+        elif action == "update_field":
+            field_id = request.form.get("field_id", "").strip()
+            label = request.form.get("label", "").strip()
+            field = conn.execute("SELECT * FROM lwl_fields WHERE id=?", (field_id,)).fetchone() if field_id.isdigit() else None
+            if field and request.form.get("delete_field"):
+                if field["field_key"] == "place":
+                    flash("Das Adressfeld wird für die Zuordnung benötigt und kann nicht gelöscht werden.")
+                else:
+                    field_key = field["field_key"]
+                    base_keys = {key for key, _ in LWL_COLUMNS}
+                    if field_key in base_keys:
+                        if field_key == "completed":
+                            conn.execute("UPDATE lwl_connections SET completed=0")
+                        else:
+                            conn.execute("UPDATE lwl_connections SET " + field_key + "=''")
+                    else:
+                        for record in conn.execute("SELECT id,custom_data FROM lwl_connections").fetchall():
+                            try:
+                                custom_values = json.loads(record["custom_data"] or "{}")
+                            except (TypeError, ValueError):
+                                custom_values = {}
+                            if isinstance(custom_values, dict) and field_key in custom_values:
+                                custom_values.pop(field_key, None)
+                                conn.execute(
+                                    "UPDATE lwl_connections SET custom_data=? WHERE id=?",
+                                    (json.dumps(custom_values, ensure_ascii=False),record["id"]),
+                                )
+                    conn.execute("DELETE FROM lwl_fields WHERE id=?", (field_id,))
+                    ordered = [row["id"] for row in conn.execute("SELECT id FROM lwl_fields ORDER BY position,id").fetchall()]
+                    for position, ordered_id in enumerate(ordered):
+                        conn.execute("UPDATE lwl_fields SET position=? WHERE id=?", (position,ordered_id))
+                    conn.commit()
+                    flash("LWL-Feld und seine gespeicherten Werte gelöscht.")
+            elif field and label:
+                enabled = 1 if field["field_key"] == "place" or request.form.get("enabled") == "1" else 0
+                required = 1 if field["field_key"] == "place" or (enabled and request.form.get("required") == "1") else 0
+                conn.execute(
+                    "UPDATE lwl_fields SET label=?,enabled=?,required=? WHERE id=?",
+                    (label,enabled,required,field_id),
+                )
+                move = request.form.get("move", "")
+                if move in ("up","down"):
+                    ordered = [row["id"] for row in conn.execute("SELECT id FROM lwl_fields ORDER BY position,id").fetchall()]
+                    current_index = ordered.index(int(field_id))
+                    target_index = current_index - 1 if move == "up" else current_index + 1
+                    if 0 <= target_index < len(ordered):
+                        ordered[current_index], ordered[target_index] = ordered[target_index], ordered[current_index]
+                    for position, ordered_id in enumerate(ordered):
+                        conn.execute("UPDATE lwl_fields SET position=? WHERE id=?", (position,ordered_id))
+                conn.commit()
+                flash("LWL-Feld gespeichert." if not move else ("LWL-Feld nach oben verschoben." if move == "up" else "LWL-Feld nach unten verschoben."))
+        conn.close()
+        return redirect(url_for("lwl_manage_fields"))
+    fields = get_lwl_fields(conn)
+    conn.close()
+    return render_template_string(LWL_FIELDS_PAGE, fields=fields)
 
 
 def lwl_return(job_id=None, q=""):
@@ -360,6 +498,11 @@ def lwl_return(job_id=None, q=""):
 @app.get("/lwl")
 def lwl_index():
     conn = db()
+    field_configs = get_lwl_fields(conn, enabled_only=True)
+    lwl_columns = [(field["field_key"], field["label"]) for field in field_configs]
+    lwl_field_keys = {field["field_key"] for field in field_configs}
+    lwl_required_keys = {field["field_key"] for field in field_configs if field["required"]}
+    lwl_labels = {field["field_key"]: field["label"] for field in field_configs}
     query = request.args.get("q", "").strip()
     selected_id = request.args.get("job_id", "").strip()
     params = []
@@ -380,15 +523,17 @@ def lwl_index():
     connections = []
     editing = None
     if job:
-        connections = conn.execute(
+        raw_connections = conn.execute(
             "SELECT * FROM lwl_connections WHERE job_id=? ORDER BY place COLLATE NOCASE,id",
             (job["id"],),
         ).fetchall()
+        connections = [lwl_record_dict(row) for row in raw_connections]
         edit_id = request.args.get("edit_id", "").strip()
-        editing = conn.execute(
+        edit_row = conn.execute(
             "SELECT * FROM lwl_connections WHERE id=? AND job_id=?",
             (edit_id, job["id"]),
         ).fetchone() if edit_id.isdigit() else None
+        editing = lwl_record_dict(edit_row) if edit_row else None
     job_items = []
     for row in jobs:
         item = dict(row)
@@ -407,7 +552,10 @@ def lwl_index():
         job=job,
         connections=connections,
         editing=editing,
-        lwl_columns=LWL_COLUMNS,
+        lwl_columns=lwl_columns,
+        lwl_field_keys=lwl_field_keys,
+        lwl_required_keys=lwl_required_keys,
+        lwl_labels=lwl_labels,
         q=query,
         today=date.today().isoformat(),
     )
@@ -440,31 +588,53 @@ def lwl_job_delete(job_id):
     return lwl_return()
 
 
-def lwl_connection_values():
-    return {
-        key: request.form.get(key, "").strip()
-        for key, label in LWL_COLUMNS
-        if key not in ("completed",)
-    }, 1 if request.form.get("completed") == "1" else 0
+def lwl_connection_values(field_configs):
+    values = {
+        field["field_key"]: request.form.get(field["field_key"], "").strip()
+        for field in field_configs
+        if field["field_key"] != "completed"
+    }
+    completed = 1 if any(field["field_key"] == "completed" for field in field_configs) and request.form.get("completed") == "1" else 0
+    missing = [
+        field["label"]
+        for field in field_configs
+        if field["required"] and field["field_key"] != "completed" and not values.get(field["field_key"], "")
+    ]
+    if not values.get("place"):
+        missing.append("Adresse")
+    return values, completed, missing
 
 
 @app.post("/lwl/connections/add")
 def lwl_connection_add():
     job_id = request.form.get("job_id", "").strip()
-    values, completed = lwl_connection_values()
-    if not job_id.isdigit() or not values["place"]:
-        flash("Bitte einen LWL-Vorgang und die Adresse für die Kabelverbindung angeben.")
-        return lwl_return(int(job_id) if job_id.isdigit() else None)
+    if not job_id.isdigit():
+        flash("Bitte zuerst einen LWL-Vorgang auswählen.")
+        return lwl_return()
     conn = db()
     if not conn.execute("SELECT 1 FROM lwl_jobs WHERE id=?", (job_id,)).fetchone():
         conn.close()
         abort(404)
+    field_configs = get_lwl_fields(conn, enabled_only=True)
+    values, completed, missing = lwl_connection_values(field_configs)
+    if missing:
+        conn.close()
+        flash("Bitte die Pflichtfelder ausfüllen: " + ", ".join(sorted(set(missing))))
+        return lwl_return(int(job_id))
+    base_keys = {key for key, label in LWL_COLUMNS if key != "completed"}
+    base_values = {key: values.get(key, "") for key in base_keys}
+    custom_values = {
+        key: value for key, value in values.items()
+        if key not in base_keys and key != "completed"
+    }
     conn.execute(
-        "INSERT INTO lwl_connections (job_id,place,dv_kvz,from_point,patchfield_from,fiber_port,to_point,patchfield_to,fiber_to,completed,comment) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (job_id, values["place"], values["dv_kvz"], values["from_point"],
-         values["patchfield_from"], values["fiber_port"], values["to_point"],
-         values["patchfield_to"], values["fiber_to"], completed, values["comment"]),
+        "INSERT INTO lwl_connections (job_id,place,dv_kvz,from_point,patchfield_from,fiber_port,to_point,patchfield_to,fiber_to,completed,comment,custom_data) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (job_id, base_values.get("place", ""), base_values.get("dv_kvz", ""),
+         base_values.get("from_point", ""), base_values.get("patchfield_from", ""),
+         base_values.get("fiber_port", ""), base_values.get("to_point", ""),
+         base_values.get("patchfield_to", ""), base_values.get("fiber_to", ""),
+         completed, base_values.get("comment", ""), json.dumps(custom_values, ensure_ascii=False)),
     )
     conn.commit()
     conn.close()
@@ -476,22 +646,52 @@ def lwl_connection_add():
 def lwl_connection_update():
     job_id = request.form.get("job_id", "").strip()
     connection_id = request.form.get("connection_id", "").strip()
-    values, completed = lwl_connection_values()
-    if not job_id.isdigit() or not connection_id.isdigit() or not values["place"]:
-        flash("Bitte die Adresse der Kabelverbindung angeben.")
-        return lwl_return(int(job_id) if job_id.isdigit() else None)
+    if not job_id.isdigit() or not connection_id.isdigit():
+        abort(404)
     conn = db()
-    result = conn.execute(
-        "UPDATE lwl_connections SET place=?,dv_kvz=?,from_point=?,patchfield_from=?,fiber_port=?,to_point=?,patchfield_to=?,fiber_to=?,completed=?,comment=? "
-        "WHERE id=? AND job_id=?",
-        (values["place"], values["dv_kvz"], values["from_point"], values["patchfield_from"],
-         values["fiber_port"], values["to_point"], values["patchfield_to"],
-         values["fiber_to"], completed, values["comment"], connection_id, job_id),
+    existing = conn.execute(
+        "SELECT * FROM lwl_connections WHERE id=? AND job_id=?",
+        (connection_id, job_id),
+    ).fetchone()
+    if not existing:
+        conn.close()
+        abort(404)
+    field_configs = get_lwl_fields(conn, enabled_only=True)
+    values, completed, missing = lwl_connection_values(field_configs)
+    if missing:
+        conn.close()
+        flash("Bitte die Pflichtfelder ausfüllen: " + ", ".join(sorted(set(missing))))
+        return lwl_return(int(job_id))
+    base_keys = {key for key, label in LWL_COLUMNS if key != "completed"}
+    assignments = []
+    params = []
+    for key in base_keys:
+        if key in values:
+            assignments.append(key + "=?")
+            params.append(values[key])
+    field_keys = {field["field_key"] for field in field_configs}
+    if "completed" in field_keys:
+        assignments.append("completed=?")
+        params.append(completed)
+    custom_values = {}
+    try:
+        custom_values = json.loads(existing["custom_data"] or "{}")
+    except (TypeError, ValueError):
+        pass
+    if not isinstance(custom_values, dict):
+        custom_values = {}
+    for key, value in values.items():
+        if key not in base_keys and key != "completed":
+            custom_values[key] = value
+    assignments.append("custom_data=?")
+    params.append(json.dumps(custom_values, ensure_ascii=False))
+    params.extend([connection_id, job_id])
+    conn.execute(
+        "UPDATE lwl_connections SET " + ",".join(assignments) + " WHERE id=? AND job_id=?",
+        params,
     )
     conn.commit()
     conn.close()
-    if result.rowcount != 1:
-        abort(404)
     flash("Kabelverbindung aktualisiert.")
     return lwl_return(int(job_id))
 
@@ -537,29 +737,32 @@ def lwl_export_rows(job_id):
     if not job:
         conn.close()
         abort(404)
-    rows = conn.execute(
+    field_configs = get_lwl_fields(conn, enabled_only=True)
+    columns = [(field["field_key"], field["label"]) for field in field_configs]
+    raw_rows = conn.execute(
         "SELECT * FROM lwl_connections WHERE job_id=? ORDER BY place COLLATE NOCASE,id",
         (job_id,),
     ).fetchall()
+    rows = [lwl_record_dict(row) for row in raw_rows]
     conn.close()
-    return job, rows
+    return job, rows, columns
 
 
 @app.get("/lwl/jobs/<int:job_id>/export.csv")
 def lwl_export_csv(job_id):
-    job, rows = lwl_export_rows(job_id)
+    job, rows, columns = lwl_export_rows(job_id)
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
-    writer.writerow([csv_excel_text(label) for _, label in LWL_COLUMNS])
+    writer.writerow([csv_excel_text(label) for _, label in columns])
     for row in rows:
         values = []
-        for key, label in LWL_COLUMNS:
-            value = "✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])
+        for key, label in columns:
+            value = "✓" if key == "completed" and row.get(key) else ("" if key == "completed" else row.get(key, ""))
             values.append(csv_excel_text(value))
         writer.writerow(values)
-    filename = f"LWL_Verbindungen_{job['start_date']}_{job_id}.csv"
+    filename = f"LWL_Verbindungen_{job['start_date']}_{job['id']}.csv"
     return Response(
-        "\ufeff" + output.getvalue(),
+        "﻿" + output.getvalue(),
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
@@ -567,31 +770,35 @@ def lwl_export_csv(job_id):
 
 @app.get("/lwl/jobs/<int:job_id>/export.xlsx")
 def lwl_export_xlsx(job_id):
-    job, rows = lwl_export_rows(job_id)
+    job, rows, columns = lwl_export_rows(job_id)
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "LWL-Verbindungen"
     sheet.sheet_view.showGridLines = False
     sheet.freeze_panes = "A2"
-    for column_index, (_, label) in enumerate(LWL_COLUMNS, 1):
+    for column_index, (_, label) in enumerate(columns, 1):
         cell = sheet.cell(row=1, column=column_index, value=label)
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="102B46")
     for row_index, row in enumerate(rows, 2):
-        for column_index, (key, label) in enumerate(LWL_COLUMNS, 1):
-            value = "✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])
+        for column_index, (key, label) in enumerate(columns, 1):
+            value = "✓" if key == "completed" and row.get(key) else ("" if key == "completed" else row.get(key, ""))
             cell = sheet.cell(row=row_index, column=column_index, value=value)
             cell.data_type = "s"
             cell.number_format = "@"
-    sheet.auto_filter.ref = f"A1:J{max(1, len(rows) + 1)}"
-    for column_index, (key, label) in enumerate(LWL_COLUMNS, 1):
-        values = [label] + [("✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])) for row in rows]
+    last_column = get_column_letter(max(1, len(columns)))
+    sheet.auto_filter.ref = f"A1:{last_column}{max(1, len(rows) + 1)}"
+    for column_index, (key, label) in enumerate(columns, 1):
+        values = [label] + [
+            ("✓" if key == "completed" and row.get(key) else ("" if key == "completed" else row.get(key, "")))
+            for row in rows
+        ]
         width = max((len(str(value or "")) for value in values), default=12)
-        sheet.column_dimensions[chr(64 + column_index)].width = min(max(width + 2, 12), 42)
+        sheet.column_dimensions[get_column_letter(column_index)].width = min(max(width + 2, 12), 42)
     output = io.BytesIO()
     workbook.save(output)
     output.seek(0)
-    filename = f"LWL_Verbindungen_{job['start_date']}_{job_id}.xlsx"
+    filename = f"LWL_Verbindungen_{job['start_date']}_{job['id']}.xlsx"
     return Response(
         output.getvalue(),
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
