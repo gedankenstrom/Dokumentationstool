@@ -542,12 +542,12 @@ def lwl_export_rows(job_id):
         (job_id,),
     ).fetchall()
     conn.close()
-    return rows
+    return job, rows
 
 
 @app.get("/lwl/jobs/<int:job_id>/export.csv")
 def lwl_export_csv(job_id):
-    rows = lwl_export_rows(job_id)
+    job, rows = lwl_export_rows(job_id)
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
     writer.writerow([csv_excel_text(label) for _, label in LWL_COLUMNS])
@@ -557,7 +557,7 @@ def lwl_export_csv(job_id):
             value = "✓" if key == "completed" and row[key] else ("" if key == "completed" else row[key])
             values.append(csv_excel_text(value))
         writer.writerow(values)
-    filename = f"LWL_Verbindungen_{job_id}.csv"
+    filename = f"LWL_Verbindungen_{job['start_date']}_{job_id}.csv"
     return Response(
         "\ufeff" + output.getvalue(),
         mimetype="text/csv; charset=utf-8",
@@ -567,7 +567,7 @@ def lwl_export_csv(job_id):
 
 @app.get("/lwl/jobs/<int:job_id>/export.xlsx")
 def lwl_export_xlsx(job_id):
-    rows = lwl_export_rows(job_id)
+    job, rows = lwl_export_rows(job_id)
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "LWL-Verbindungen"
@@ -591,7 +591,7 @@ def lwl_export_xlsx(job_id):
     output = io.BytesIO()
     workbook.save(output)
     output.seek(0)
-    filename = f"LWL_Verbindungen_{job_id}.xlsx"
+    filename = f"LWL_Verbindungen_{job['start_date']}_{job_id}.xlsx"
     return Response(
         output.getvalue(),
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
